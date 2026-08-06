@@ -1,4 +1,0 @@
-{"ts":"2026-08-06T03:32:00Z","cycle":"c001","task":"d001","tax":0,"note":"zero correction cost; the v2.3.10 tag trap was pre-empted in the brief"}
-{"ts":"2026-08-06T05:08:00Z","cycle":"ws-g-v1","task":"ws-g-v1","tax":1,"note":"coordinator brief defect: pre-verified fact claimed pane records carry label in herdr api snapshot — they do not (only tabs do); worker burned time working around it (spine-token + title-regex fallback)"}
-{"ts":"2026-08-06T18:10:00Z","cycle":"c010","task":"d013","tax":1,"note":"coordinator gating gap: CI-exact whole-suite run was never executed at any prior gate; ambiguity surfaced at WS-I landing and cost a bounce round"}
-{"ts":"2026-08-06T18:20:00Z","cycle":"c009+c011","task":"d006+d014","tax":0,"note":"zero correction cost on the acceptance itself; round-2 pass was clean"}

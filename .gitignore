@@ -20,3 +20,9 @@ node_modules/
 
 # Machine-local coordination tooling (d007 decides what ships)
 tools/
+
+# Made Well — dev-clone overlay, never shipped (operator decision 2026-08-06)
+.madewell/
+MADEWELL.md
+CLAUDE.md
+AGENTS.md
