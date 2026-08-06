@@ -138,6 +138,32 @@ runs with `RIVET__AUTH__ADMIN_TOKEN` set from day one.
 Hard laws of this codebase: no star-to-star RPC (coordination is traces only), no
 polling loops anywhere (suspension and push, never sleep-loops), no mocks in tests.
 
+## Security
+
+**"Local" is not "sandboxed."** Spawning a Claude Code star through
+`sandbox-agent`'s local embedded mode does not isolate it from the machine it
+runs on — it is a full, unrestricted Claude Code session that inherits the
+operator's real global agent configuration (`CLAUDE.md`, hooks, MCP servers,
+memory systems) and can read and write personal data. This was proven
+empirically: a spawned star given nothing but the one-word prompt `"ember"`
+searched the operator's personal memory index trying to resolve what it
+meant, and persisted an episode about it into that memory store.
+
+If you run Cairn fleets and don't want a spawned agent touching your
+personal environment: run fleets in a devcontainer or VM, or under an
+account with no personal agent config to inherit. See `docs/AGENT-GUIDE.md`
+and `docs/ONBOARDING.md` for the full detail.
+
+## Documentation
+
+- [`docs/ONBOARDING.md`](docs/ONBOARDING.md) — the human guide: what this is,
+  why it exists, who it's for, and a guided first hour with every command
+  verified live.
+- [`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md) — the agent-facing guide, the
+  one that matters most: hand it to a coding agent (drop it into its project
+  instructions or paste it into a prompt) and it has everything needed to
+  participate correctly.
+
 ## Status
 
 Experimental. Built as a self-hosted proof of the stigmergic coordination pattern on
