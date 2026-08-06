@@ -1,0 +1,33 @@
+{
+  "project": "Cairn — a stone trail marker left for those who follow: stigmergic agent coordination on Rivet actors",
+  "profile": "lead",
+  "stage": "commit",
+  "updated": "2026-08-06T03:06:00Z",
+
+  "context": {
+    "summary": "Kickoff session: repo provisioned, Made Well installed (lead profile + dev cartridge by reference from ~/madewell/cartridges/dev/), coordination running on Herdr (spawn substrate) + Tower (bus, topic 'cairn'). Source of truth for scope: ~/.tower/briefs/cairn-kickoff.md (COORDINATED mode; all four kickoff unknowns operator-resolved 2026-08-06).",
+    "openThread": "Dispatch WS-A (platform bring-up) as the first worker; G1 human gate after it lands (confirm port + v2.3.10 pin held). Then WS-B/C/D-smoke/E in parallel. License + distribution packaging (d007) needs an operator decision before any public publish.",
+    "language": {
+      "agent": "star",
+      "coordination signal": "trace (pheromone), written to the nebula",
+      "question/answer gate": "nQ",
+      "most-walked paths": "desire lines",
+      "expired traces": "compost",
+      "the project itself": "a parallel experiment beside Tower/Herdr — never a migration"
+    }
+  },
+
+  "discovery": [
+    { "id": "d001", "item": "WS-A platform bring-up: pinned engine compose (v2.3.10, filesystem storage in .data/, admin token), rivetkit registry skeleton + hello actor, prove state survives docker restart", "scope": "platform", "dependsOn": [] },
+    { "id": "d002", "item": "WS-B nebula core: trace schema, append-only c.db store, broadcast on emit, decay alarm + compost, desire-line query, 1k emits/min micro-bench, unit tests", "scope": "nebula", "dependsOn": ["d001"] },
+    { "id": "d003", "item": "WS-C gate + Herdr integration: nQ via queue request/reply mirrored as traces, herdr notification ≤1s, pane tokens set/cleared, cairn ask/answer verbs", "scope": "gate", "dependsOn": ["d001"] },
+    { "id": "d004", "item": "WS-D star adapter: sandbox-agent smoke test (CC AND pi), spawn/claim/stream/done lifecycle, kill/crash truthfulness, pane-rename wiring", "scope": "adapter", "dependsOn": ["d001"] },
+    { "id": "d005", "item": "WS-E CLI + observability: cairn emit/read/watch/lines/status over rivetkit client, README quickstart for cold bring-up", "scope": "cli", "dependsOn": ["d001"] },
+    { "id": "d006", "item": "WS-F acceptance run: scripted scenario + assertions per kickoff brief §16, executed by a fresh non-author agent from the README alone; G2 gate before it", "scope": "acceptance", "dependsOn": ["d002", "d003", "d004", "d005"] },
+    { "id": "d007", "item": "Distribution decisions before public publish: LICENSE (Rivet deps are Apache-2.0), repo host/org, whether .madewell/ ships in the public repo or stays a dev-clone overlay", "scope": "distribution", "dependsOn": [] }
+  ],
+
+  "active": [],
+
+  "blocked": []
+}

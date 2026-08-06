@@ -1,0 +1,16 @@
+# Made Well — local per-clone profile marker (never committed)
+.madewell/profile
+
+# Rivet engine data (rm -rf ~/cairn removes the whole experiment)
+.data/
+
+# Large run artifacts (traces carry paths, not bodies)
+artifacts/
+
+# Dependencies & runtime
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
