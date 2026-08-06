@@ -14,6 +14,7 @@
 import { createClient } from "rivetkit/client";
 import { SandboxAgent } from "sandbox-agent";
 import { local } from "sandbox-agent/local";
+import { resolveAgentDefault } from "../config";
 
 export type TraceKind = "trace" | "claim" | "finding" | "done";
 
@@ -33,13 +34,18 @@ export type SpawnAgent = "claude-code" | "pi";
 
 export type SpawnStarOptions = {
 	trajectory: string;
-	agent: SpawnAgent;
+	/** Omit to pick up cairn.toml's [agents] default (or role-specific entry, see `role`); falls back to "pi" if no config exists either. */
+	agent?: SpawnAgent;
+	/** [agents] role key to look up when `agent` is omitted (e.g. "reviewer"). Defaults to "default". */
+	role?: string;
 	prompt: string;
 	cwd?: string;
 	/** If this star runs inside an existing Herdr pane, rename it to the star's role. */
 	herdrPaneId?: string;
 	rivetEndpoint?: string;
 };
+
+const FALLBACK_AGENT: SpawnAgent = "pi";
 
 type StarPath = "sandbox-agent" | "headless";
 
@@ -225,15 +231,21 @@ function shouldStreamPiEvent(line: string): boolean {
  * still observe or kill the star mid-run.
  */
 export async function spawnStar(opts: SpawnStarOptions): Promise<string> {
+	// Config-read seam (src/config.ts, cairn.toml's [agents] table): only
+	// consulted when the caller doesn't specify an agent, so every existing
+	// caller that always passes one explicitly is unaffected.
+	const agent: SpawnAgent = opts.agent ?? (resolveAgentDefault(opts.role) as SpawnAgent | undefined) ?? FALLBACK_AGENT;
+	const resolvedOpts: SpawnStarOptions = { ...opts, agent };
+
 	const starId = `cairn-star-${crypto.randomUUID()}`;
-	const path: StarPath = SANDBOX_AGENT_HARNESS[opts.agent] ? "sandbox-agent" : "headless";
-	const record: StarRecord = { starId, agent: opts.agent, path, terminal: false };
+	const path: StarPath = SANDBOX_AGENT_HARNESS[agent] ? "sandbox-agent" : "headless";
+	const record: StarRecord = { starId, agent, path, terminal: false };
 	activeStars.set(starId, record);
 
 	if (path === "headless") {
-		await runHeadless(starId, record, opts);
+		await runHeadless(starId, record, resolvedOpts);
 	} else {
-		await runSandboxAgent(starId, record, opts);
+		await runSandboxAgent(starId, record, resolvedOpts);
 	}
 
 	return starId;

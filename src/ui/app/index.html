@@ -1,0 +1,779 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>cairn</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #05060a;
+    color: #cfd6de;
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: grab;
+  }
+  canvas.dragging { cursor: grabbing; }
+
+  #health {
+    position: fixed;
+    top: 10px;
+    left: 12px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #8892a0;
+    pointer-events: none;
+    text-shadow: 0 0 4px #05060a, 0 0 8px #05060a;
+    white-space: nowrap;
+  }
+  #health .dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-right: 5px;
+  }
+  #health .up { background: #5fbf8a; box-shadow: 0 0 5px #5fbf8a; }
+  #health .down { background: #c85c5c; box-shadow: 0 0 5px #c85c5c; }
+  #health .unknown { background: #c8a05c; box-shadow: 0 0 5px #c8a05c; }
+  #health .flare-badge {
+    pointer-events: auto;
+    cursor: pointer;
+    color: #ffb454;
+  }
+
+  #readout {
+    position: fixed;
+    max-width: 380px;
+    padding: 8px 10px;
+    background: rgba(8, 10, 16, 0.92);
+    border: 1px solid #2a3040;
+    font-size: 11px;
+    line-height: 1.4;
+    color: #d8dde4;
+    pointer-events: none;
+    display: none;
+    white-space: pre-wrap;
+    word-break: break-word;
+    z-index: 5;
+  }
+  #readout .hdr { color: #8fa8c9; margin-bottom: 3px; }
+
+  #flarePanel {
+    position: fixed;
+    max-width: 420px;
+    padding: 10px 12px;
+    background: rgba(10, 8, 6, 0.95);
+    border: 1px solid #7a4a1a;
+    box-shadow: 0 0 14px rgba(255, 150, 50, 0.25);
+    font-size: 12px;
+    line-height: 1.5;
+    color: #ffe0bf;
+    display: none;
+    z-index: 10;
+  }
+  #flarePanel .hdr { color: #ffb454; font-weight: bold; margin-bottom: 6px; }
+  #flarePanel .cmd {
+    display: block;
+    margin-top: 8px;
+    padding: 6px 8px;
+    background: #14100b;
+    border: 1px solid #3a2a1a;
+    color: #ffd9a0;
+    font-size: 11px;
+    word-break: break-all;
+    cursor: pointer;
+  }
+  #flarePanel .hint { color: #b08860; font-size: 10px; margin-top: 4px; }
+  #flarePanel .close {
+    position: absolute;
+    top: 4px;
+    right: 8px;
+    cursor: pointer;
+    color: #b08860;
+  }
+
+  #picker {
+    position: fixed;
+    top: 40px;
+    left: 12px;
+    width: 190px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: #8892a0;
+    z-index: 4;
+  }
+  #picker .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 4px;
+    cursor: pointer;
+    border-radius: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  #picker .row:hover { background: rgba(255,255,255,0.05); }
+  #picker .row .n { color: #4a5568; width: 12px; flex: none; }
+  #picker .row .name { overflow: hidden; text-overflow: ellipsis; }
+  #picker .row .bar {
+    height: 4px;
+    background: #2a4a52;
+    border-radius: 2px;
+    flex: none;
+  }
+  #picker .addrow {
+    margin-top: 4px;
+    display: flex;
+  }
+  #picker input {
+    background: #0c0e14;
+    border: 1px solid #2a3040;
+    color: #cfd6de;
+    font: inherit;
+    font-size: 10px;
+    padding: 3px 5px;
+    width: 100%;
+  }
+
+  #help {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 16px 20px;
+    background: rgba(8, 10, 16, 0.95);
+    border: 1px solid #2a3040;
+    font-size: 13px;
+    line-height: 2;
+    color: #d8dde4;
+    display: none;
+    z-index: 20;
+  }
+  #help b { color: #8fa8c9; display: inline-block; width: 60px; }
+
+  .reduced-note {
+    position: fixed;
+    bottom: 10px;
+    left: 12px;
+    font-size: 10px;
+    color: #4a5568;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="health">loading&hellip;</div>
+<div id="picker"></div>
+<div id="readout"></div>
+<div id="flarePanel"></div>
+<div id="help">
+  <div><b>space</b> pause / resume orbit</div>
+  <div><b>1-9</b> fly to trajectory N</div>
+  <div><b>?</b> toggle this help</div>
+</div>
+
+<script>
+"use strict";
+
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+const healthEl = document.getElementById("health");
+const pickerEl = document.getElementById("picker");
+const readout = document.getElementById("readout");
+const flarePanel = document.getElementById("flarePanel");
+const helpEl = document.getElementById("help");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let width = 0, height = 0, dpr = 1;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  width = window.innerWidth;
+  height = window.innerHeight;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ---------------------------------------------------------------------------
+// Points: one per real substrate event (trace/claim/finding/done/compost),
+// plus two derived kinds this product surface adds on top of the raw trace
+// stream -- "star" (a fleet member's current liveness) and "flare" (an open
+// question/gate, unmissable until answered). Keyed by stable id across
+// server pushes so identity, flicker phase, and ignition state persist;
+// only position/weight/text/alive/resolved refresh in place.
+// ---------------------------------------------------------------------------
+
+const points = new Map();
+let trajectories = [];
+let indexAvailable = true;
+let health = null;
+
+function hash32(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+const KIND_STYLE = {
+  claim:   { h: 38,  s: 85, l: 56, floor: 0.55 },
+  finding: { h: 280, s: 62, l: 68, floor: 0.30 },
+  trace:   { h: 174, s: 62, l: 52, floor: 0.10 },
+  done:    { h: 0,   s: 0,  l: 58, floor: 0.50 },
+  compost: { h: 8,   s: 55, l: 34, floor: 0.20 },
+  star:    { h: 0,   s: 0,  l: 94, floor: 0.35 },
+  flare:   { h: 32,  s: 95, l: 62, floor: 0.75 },
+};
+const RECENCY_HALFLIFE_MS = 20 * 60 * 1000;
+
+function baseAlpha(p, nowMs) {
+  if (p.kind === "flare") {
+    if (p.resolved) {
+      const age = nowMs - (p.resolvedAt ?? nowMs);
+      return Math.max(0.05, 0.85 * (1 - age / 4000));
+    }
+    return 0.85; // beats on top of this via the flicker term below
+  }
+  if (p.kind === "trace") return Math.min(1, Math.max(0.06, p.weight ?? 0.4));
+  if (p.kind === "compost") return KIND_STYLE.compost.floor;
+  if (p.kind === "done") return KIND_STYLE.done.floor;
+  if (p.kind === "star") return p.alive ? 0.9 : 0.32;
+  const floor = KIND_STYLE[p.kind]?.floor ?? 0.3;
+  if (!p.ts) return floor;
+  const age = nowMs - Date.parse(p.ts);
+  const ageFactor = Math.exp(-Math.max(0, age) / RECENCY_HALFLIFE_MS);
+  return floor + (1 - floor) * ageFactor;
+}
+
+const SYMPATHY_RADIUS = 0.22;
+function igniteSympathy(newIds) {
+  if (newIds.length === 0) return;
+  for (const id of newIds) {
+    const p = points.get(id);
+    if (!p) continue;
+    for (const [oid, o] of points) {
+      if (oid === id) continue;
+      const dx = o.targetPos[0] - p.targetPos[0];
+      const dy = o.targetPos[1] - p.targetPos[1];
+      const dz = o.targetPos[2] - p.targetPos[2];
+      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (dist < SYMPATHY_RADIUS) {
+        const intensity = 1 - dist / SYMPATHY_RADIUS;
+        if (intensity > o.pulseIntensity) { o.pulseAt = performance.now(); o.pulseIntensity = intensity; }
+      }
+    }
+  }
+}
+
+function upsertPoint(item) {
+  const existing = points.get(item.id);
+  if (existing) {
+    const wasResolved = existing.resolved;
+    Object.assign(existing, {
+      kind: item.kind, star: item.star, topic: item.topic, trajectory: item.trajectory,
+      weight: item.weight, ts: item.ts, text: item.text, alive: item.alive,
+      question: item.question, answerLine: item.answerLine,
+      embedded: item.embedded, projected: item.projected,
+    });
+    existing.targetPos = item.pos;
+    if (item.resolved && !wasResolved) { existing.resolved = true; existing.resolvedAt = performance.now(); }
+    return null;
+  }
+  const h = hash32(item.id);
+  const p = {
+    id: item.id, kind: item.kind, star: item.star, topic: item.topic, trajectory: item.trajectory,
+    weight: item.weight, ts: item.ts, text: item.text, alive: item.alive,
+    question: item.question, answerLine: item.answerLine,
+    embedded: item.embedded, projected: item.projected,
+    resolved: Boolean(item.resolved), resolvedAt: item.resolved ? performance.now() : 0,
+    pos: item.pos.slice(), targetPos: item.pos,
+    phase: (h % 6283) / 1000,
+    freq: item.kind === "flare" ? (1.1 + ((h >>> 8) % 1000) / 1000 * 0.6) : 0.35 + ((h >>> 8) % 1000) / 1000 * 0.8,
+    bornAt: performance.now(),
+    pulseAt: 0,
+    pulseIntensity: 0,
+  };
+  points.set(item.id, p);
+  return item.id;
+}
+
+function trajectoryCentroid(name) {
+  let x = 0, y = 0, z = 0, n = 0;
+  for (const p of points.values()) {
+    if (p.trajectory !== name) continue;
+    x += p.targetPos[0]; y += p.targetPos[1]; z += p.targetPos[2];
+    n++;
+  }
+  if (n === 0) return null;
+  return [x / n, y / n, z / n];
+}
+
+// ---------------------------------------------------------------------------
+// Camera: hand-rolled perspective projection + rotation, plus a look-at
+// target that can "fly" (lerped) to a trajectory's centroid.
+// ---------------------------------------------------------------------------
+
+const WORLD_SCALE = 230;
+const CAM_DIST = 620;
+const FOCAL = 660;
+const INITIAL_PITCH = -0.32;
+const ORBIT_SPEED = 0.045;
+const ORBIT_RESUME_DELAY = 1400;
+
+const camera = { yaw: 0, pitch: INITIAL_PITCH, zoom: 1, target: [0, 0, 0], targetGoal: [0, 0, 0] };
+let orbitPaused = false;
+let lastDragEnd = 0;
+let dragging = false, dragLastX = 0, dragLastY = 0;
+
+canvas.addEventListener("mousedown", (e) => {
+  dragging = true;
+  canvas.classList.add("dragging");
+  dragLastX = e.clientX; dragLastY = e.clientY;
+});
+window.addEventListener("mouseup", () => {
+  if (dragging) { dragging = false; canvas.classList.remove("dragging"); lastDragEnd = performance.now(); }
+});
+window.addEventListener("mousemove", (e) => {
+  if (dragging) {
+    const dx = e.clientX - dragLastX, dy = e.clientY - dragLastY;
+    dragLastX = e.clientX; dragLastY = e.clientY;
+    camera.yaw += dx * 0.006;
+    camera.pitch = Math.max(-1.4, Math.min(1.4, camera.pitch + dy * 0.006));
+    lastDragEnd = performance.now();
+  }
+  handleHover(e.clientX, e.clientY);
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  camera.zoom = Math.max(0.35, Math.min(3.2, camera.zoom * (1 - e.deltaY * 0.001)));
+}, { passive: false });
+
+canvas.addEventListener("click", (e) => {
+  const hit = hitTest(e.clientX, e.clientY);
+  if (hit && hit.kind === "flare") { showFlarePanel(hit, e.clientX, e.clientY); return; }
+  hideFlarePanel();
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "r" || e.key === "R") {
+    camera.yaw = 0; camera.pitch = INITIAL_PITCH; camera.zoom = 1; lastDragEnd = 0;
+  } else if (e.key === " ") {
+    e.preventDefault();
+    orbitPaused = !orbitPaused;
+  } else if (e.key === "?") {
+    helpEl.style.display = helpEl.style.display === "block" ? "none" : "block";
+  } else if (e.key >= "1" && e.key <= "9") {
+    flyToTrajectory(Number(e.key) - 1);
+  } else if (e.key === "Escape") {
+    hideFlarePanel();
+    helpEl.style.display = "none";
+  }
+});
+
+function flyToTrajectory(index) {
+  const t = trajectories[index];
+  if (!t) return;
+  const centroid = trajectoryCentroid(t.trajectory);
+  if (centroid) camera.targetGoal = centroid;
+}
+
+function project(pos) {
+  const X = (pos[0] - camera.target[0]) * WORLD_SCALE;
+  const Y = (pos[1] - camera.target[1]) * WORLD_SCALE;
+  const Z = (pos[2] - camera.target[2]) * WORLD_SCALE;
+  const cosY = Math.cos(camera.yaw), sinY = Math.sin(camera.yaw);
+  const x1 = X * cosY - Z * sinY;
+  const z1 = X * sinY + Z * cosY;
+  const cosP = Math.cos(camera.pitch), sinP = Math.sin(camera.pitch);
+  const y2 = Y * cosP - z1 * sinP;
+  const z2 = Y * sinP + z1 * cosP;
+  const viewZ = z2 + CAM_DIST;
+  const scale = (FOCAL / viewZ) * camera.zoom;
+  const depthT = Math.max(0, Math.min(1, (viewZ - (CAM_DIST - WORLD_SCALE)) / (2 * WORLD_SCALE)));
+  return { sx: x1 * scale, sy: y2 * scale, scale, viewZ, depthT };
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+let lastDrawn = [];
+let hoverId = null;
+
+function hitTest(clientX, clientY) {
+  let best = null, bestDist = Infinity;
+  for (const d of lastDrawn) {
+    const dx = d.x - clientX, dy = d.y - clientY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const thresh = Math.max(10, d.r * 1.8);
+    if (dist < thresh && dist < bestDist) { best = d; bestDist = dist; }
+  }
+  return best ? points.get(best.id) : null;
+}
+
+function handleHover(clientX, clientY) {
+  const hit = hitTest(clientX, clientY);
+  hoverId = hit ? hit.id : null;
+  if (!hit) { readout.style.display = "none"; return; }
+  const hdr = `${hit.kind}${hit.star ? " · " + hit.star : ""}${hit.topic ? " · " + hit.topic : ""}`;
+  readout.innerHTML = `<div class="hdr">${escapeHtml(hdr)}</div>${escapeHtml(hit.text.slice(0, 320))}`;
+  const margin = 16;
+  let left = clientX + margin, top = clientY + margin;
+  readout.style.display = "block";
+  const rw = readout.offsetWidth, rh = readout.offsetHeight;
+  if (left + rw > width - 8) left = clientX - rw - margin;
+  if (top + rh > height - 8) top = clientY - rh - margin;
+  readout.style.left = left + "px";
+  readout.style.top = top + "px";
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function showFlarePanel(p, clientX, clientY) {
+  const question = p.question ?? p.text;
+  const cmd = p.answerLine ?? "";
+  flarePanel.innerHTML =
+    `<span class="close" data-close>&times;</span>` +
+    `<div class="hdr">open question${p.star ? " · " + escapeHtml(p.star) : ""}</div>` +
+    `${escapeHtml(question)}` +
+    (cmd ? `<code class="cmd" data-copy>${escapeHtml(cmd)}</code><div class="hint">click to copy</div>` : "");
+  flarePanel.style.display = "block";
+  let left = clientX + 16, top = clientY + 16;
+  flarePanel.style.left = left + "px";
+  flarePanel.style.top = top + "px";
+  const rw = flarePanel.offsetWidth, rh = flarePanel.offsetHeight;
+  if (left + rw > width - 8) flarePanel.style.left = (clientX - rw - 16) + "px";
+  if (top + rh > height - 8) flarePanel.style.top = (clientY - rh - 16) + "px";
+}
+function hideFlarePanel() { flarePanel.style.display = "none"; }
+
+flarePanel.addEventListener("click", (e) => {
+  if (e.target.closest("[data-close]")) { hideFlarePanel(); return; }
+  const copyEl = e.target.closest("[data-copy]");
+  if (copyEl) {
+    const text = copyEl.textContent;
+    copyToClipboard(text);
+    copyEl.textContent = "copied";
+    setTimeout(() => { copyEl.textContent = text; }, 900);
+  }
+});
+
+function copyToClipboard(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  } catch {
+    fallbackCopy(text);
+  }
+}
+function fallbackCopy(text) {
+  const el = document.createElement("textarea");
+  el.value = text;
+  el.style.position = "fixed";
+  el.style.opacity = "0";
+  document.body.appendChild(el);
+  el.select();
+  try { document.execCommand("copy"); } catch { /* best effort */ }
+  document.body.removeChild(el);
+}
+
+let renderCap = 600;
+let rollingFrameMs = 12;
+
+function draw(nowMs, motion) {
+  ctx.clearRect(0, 0, width, height);
+  const cx = width / 2, cy = height / 2;
+
+  if (motion) {
+    const tau = 0.5;
+    const a = 1 - Math.exp(-(1 / 60) / tau);
+    for (let j = 0; j < 3; j++) camera.target[j] += (camera.targetGoal[j] - camera.target[j]) * a;
+  } else {
+    camera.target = camera.targetGoal.slice();
+  }
+
+  let list = Array.from(points.values());
+  if (list.length > renderCap) {
+    list = list.slice().sort((a, b) => (b.ts ? Date.parse(b.ts) : 0) - (a.ts ? Date.parse(a.ts) : 0)).slice(0, renderCap);
+  }
+
+  const projected = list.map((p) => {
+    if (motion) {
+      const tau = 0.55;
+      const a = 1 - Math.exp(-(1 / 60) / tau);
+      p.pos[0] += (p.targetPos[0] - p.pos[0]) * a;
+      p.pos[1] += (p.targetPos[1] - p.pos[1]) * a;
+      p.pos[2] += (p.targetPos[2] - p.pos[2]) * a;
+    } else {
+      p.pos = p.targetPos;
+    }
+    const proj = project(p.pos);
+    return { p, proj };
+  });
+
+  projected.sort((a, b) => b.proj.viewZ - a.proj.viewZ);
+
+  lastDrawn = [];
+  const drawn = [];
+  for (const { p, proj } of projected) {
+    const style = KIND_STYLE[p.kind] ?? KIND_STYLE.trace;
+    let alpha = baseAlpha(p, nowMs);
+    let sizeMul = p.kind === "flare" ? 1.5 : 1;
+
+    if (motion) {
+      if (p.kind === "flare" && !p.resolved) {
+        const beat = 1 + 0.45 * Math.sin(p.phase + nowMs / 1000 * p.freq * Math.PI * 2);
+        alpha = Math.min(1, alpha * beat);
+        sizeMul += 0.5 * Math.max(0, Math.sin(p.phase + nowMs / 1000 * p.freq * Math.PI * 2));
+      } else {
+        const flicker = 1 + 0.14 * Math.sin(p.phase + nowMs / 1000 * p.freq * Math.PI * 2);
+        alpha *= flicker;
+      }
+
+      const igniteAge = nowMs - p.bornAt;
+      if (igniteAge < 3000) {
+        const t = igniteAge / 3000;
+        const burst = Math.pow(1 - t, 2) * 2.4;
+        alpha = Math.min(1, alpha + burst);
+        sizeMul += Math.pow(1 - t, 2) * 1.6;
+      }
+      const pulseAge = nowMs - p.pulseAt;
+      if (p.pulseAt > 0 && pulseAge < 1200) {
+        const t = pulseAge / 1200;
+        const burst = Math.pow(1 - t, 2) * p.pulseIntensity * 1.1;
+        alpha = Math.min(1, alpha + burst);
+        sizeMul += Math.pow(1 - t, 2) * p.pulseIntensity * 0.6;
+      } else if (p.pulseAt > 0) {
+        p.pulseIntensity = 0;
+      }
+    }
+    alpha = Math.max(0.04, Math.min(1, alpha));
+
+    const sat = style.s * (1 - proj.depthT * 0.4);
+    const light = style.l;
+    const baseR = (p.kind === "star" ? 4.6 : p.kind === "flare" ? 5.4 : 2.6) * sizeMul;
+    const r = Math.max(0.5, baseR * Math.max(0.15, proj.scale));
+    const finalAlpha = alpha * (1 - proj.depthT * 0.5);
+
+    const sx = cx + proj.sx, sy = cy + proj.sy;
+    if (sx < -40 || sx > width + 40 || sy < -40 || sy > height + 40) continue;
+
+    if (p.kind === "flare" && !p.resolved && motion) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 6 + 3 * Math.max(0, Math.sin(p.phase + nowMs / 1000 * p.freq * Math.PI * 2)), 0, Math.PI * 2);
+      ctx.strokeStyle = `hsla(${style.h}, ${style.s}%, 70%, ${0.5 * finalAlpha})`;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+
+    if (p.id === hoverId) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
+      ctx.strokeStyle = `hsla(${style.h}, ${sat}%, 90%, 0.8)`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${style.h}, ${sat}%, ${light}%, ${finalAlpha.toFixed(3)})`;
+    ctx.fill();
+    if (!p.projected && p.kind !== "star" && p.kind !== "flare") {
+      ctx.lineWidth = 0.6;
+      ctx.strokeStyle = `hsla(${style.h}, ${sat}%, 90%, 0.5)`;
+      ctx.stroke();
+    }
+
+    drawn.push({ id: p.id, x: sx, y: sy, r, kind: p.kind });
+  }
+  lastDrawn = drawn;
+
+  if (rollingFrameMs > 20 && renderCap > 150) renderCap = Math.max(150, renderCap - 20);
+  else if (rollingFrameMs < 12 && renderCap < 600) renderCap = Math.min(600, renderCap + 10);
+}
+
+// ---------------------------------------------------------------------------
+// Health strip + trajectory picker
+// ---------------------------------------------------------------------------
+
+function statusDot(v) {
+  if (v === "up") return "up";
+  if (v === "down") return "down";
+  return "unknown";
+}
+
+function countOpenFlares() {
+  let n = 0;
+  for (const p of points.values()) if (p.kind === "flare" && !p.resolved) n++;
+  return n;
+}
+
+function updateHealth() {
+  const engineDot = statusDot(health?.engine);
+  const runnerDot = statusDot(health?.runner);
+  const openFlares = countOpenFlares();
+  healthEl.innerHTML =
+    `<span class="dot ${engineDot}"></span>engine` +
+    `&nbsp;&nbsp;<span class="dot ${runnerDot}"></span>runner` +
+    `&nbsp;&nbsp;${points.size} points` +
+    (indexAvailable ? "" : `&nbsp;&nbsp;<span style="color:#c8a05c">trajectory index unavailable, using cairn.toml/manual</span>`) +
+    (openFlares > 0 ? `&nbsp;&nbsp;<span class="flare-badge" data-flare-badge>&#9873; ${openFlares} open</span>` : "");
+}
+
+healthEl.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-flare-badge]")) return;
+  for (const p of points.values()) {
+    if (p.kind === "flare" && !p.resolved) { flyToPoint(p); break; }
+  }
+});
+
+function flyToPoint(p) {
+  camera.targetGoal = p.targetPos.slice();
+}
+
+function renderPicker() {
+  const now = Date.now();
+  const activity = new Map();
+  for (const p of points.values()) {
+    if (!p.trajectory || !p.ts) continue;
+    const age = now - Date.parse(p.ts);
+    if (age < 0 || age > 120000) continue;
+    activity.set(p.trajectory, (activity.get(p.trajectory) ?? 0) + 1);
+  }
+  const maxActivity = Math.max(1, ...activity.values());
+  const rows = trajectories.slice(0, 9).map((t, i) => {
+    const level = activity.get(t.trajectory) ?? 0;
+    const w = Math.round((level / maxActivity) * 60);
+    return `<div class="row" data-jump="${i}"><span class="n">${i + 1}</span><span class="name">${escapeHtml(t.trajectory)}</span><span class="bar" style="width:${Math.max(2, w)}px"></span></div>`;
+  }).join("");
+  pickerEl.innerHTML =
+    rows +
+    `<div class="addrow"><input type="text" placeholder="+ add trajectory" data-add /></div>`;
+}
+
+pickerEl.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-jump]");
+  if (row) flyToTrajectory(Number(row.getAttribute("data-jump")));
+});
+pickerEl.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const input = e.target.closest("[data-add]");
+  if (!input || !input.value.trim()) return;
+  const trajectory = input.value.trim();
+  input.value = "";
+  fetch("/api/trajectories", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trajectory }),
+  }).catch(() => {});
+});
+
+// ---------------------------------------------------------------------------
+// Wire ingestion: /state.json seeds, /events streams live (SSE push, not a
+// poll -- EventSource's own browser-native reconnect is the only retry
+// here).
+// ---------------------------------------------------------------------------
+
+function ingestSnapshot(state) {
+  const newIds = [];
+  for (const item of state.points ?? []) {
+    const id = upsertPoint(item);
+    if (id) newIds.push(id);
+  }
+  igniteSympathy(newIds);
+  trajectories = state.trajectories ?? [];
+  indexAvailable = state.indexAvailable !== false;
+  health = state.health ?? null;
+  updateHealth();
+  renderPicker();
+}
+
+async function loadSnapshot() {
+  try {
+    const res = await fetch("/state.json");
+    const state = await res.json();
+    ingestSnapshot(state);
+  } catch (err) {
+    healthEl.innerHTML = `<span class="dot down"></span>cairn ui: ${escapeHtml(String(err))}`;
+  }
+}
+
+function connectEvents() {
+  const es = new EventSource("/events");
+  es.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "point") {
+        const id = upsertPoint(msg.point);
+        if (id) igniteSympathy([id]);
+        renderPicker();
+      } else if (msg.type === "remove") {
+        points.delete(msg.id);
+      } else if (msg.type === "health") {
+        health = msg.health;
+        updateHealth();
+      } else if (msg.type === "trajectories") {
+        trajectories = msg.trajectories ?? [];
+        indexAvailable = msg.indexAvailable !== false;
+        renderPicker();
+      }
+      updateHealth();
+    } catch {
+      // malformed event -- never let one bad message crash the stream
+    }
+  };
+  es.onerror = () => {
+    // EventSource auto-reconnects natively; resync full state once it's
+    // back so nothing sent while it was down is silently lost.
+    es.addEventListener("open", function resync() {
+      es.removeEventListener("open", resync);
+      void loadSnapshot();
+    });
+  };
+}
+
+void loadSnapshot().then(connectEvents);
+
+if (!reducedMotion) {
+  let lastFrame = performance.now();
+  function frame(now) {
+    const dt = now - lastFrame;
+    rollingFrameMs = rollingFrameMs * 0.9 + dt * 0.1;
+    lastFrame = now;
+    if (!orbitPaused && (dragging || performance.now() - lastDragEnd > ORBIT_RESUME_DELAY)) {
+      camera.yaw += ORBIT_SPEED * (dt / 1000) * (dragging ? 0 : 1);
+    }
+    draw(now, true);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+} else {
+  document.body.insertAdjacentHTML("beforeend", '<div class="reduced-note">reduced motion: static render, refreshes on update</div>');
+  setInterval(() => draw(performance.now(), false), 500);
+}
+
+// Inspection hook for headless verification -- not part of the product
+// surface proper.
+window.__cairnUi = {
+  get points() { return points; },
+  get trajectories() { return trajectories; },
+  get health() { return health; },
+  get camera() { return camera; },
+  get lastDrawn() { return lastDrawn; },
+};
+</script>
+</body>
+</html>

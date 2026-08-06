@@ -173,6 +173,18 @@ export const nebula = actor({
 				trace.weight,
 			);
 			c.broadcast("trace", trace);
+			// WS-M: fire-and-forget registration with the trajectory index actor
+			// (src/actors/index.ts) -- an internal actor-to-actor call, never
+			// allowed to fail or slow down a real emit. This actor's own key IS
+			// the trajectory (c.key = [trajectory]); it's the only generic,
+			// always-hit chokepoint any trajectory's first activity passes
+			// through, so it's the one place that can solve "which trajectories
+			// exist" without polling or a second, separately-maintained list.
+			void c
+				.client()
+				.index.getOrCreate(["global"])
+				.touch({ trajectory: String(c.key[c.key.length - 1] ?? trace.topic), ts: trace.ts })
+				.catch(() => {});
 			return trace;
 		},
 

@@ -6,6 +6,10 @@ import lines from "./verbs/lines";
 import status from "./verbs/status";
 import ask from "./verbs/ask";
 import answer from "./verbs/answer";
+import doctor from "./verbs/doctor";
+import top from "./verbs/top";
+import init from "./verbs/init";
+import ui from "./verbs/ui";
 
 type Verb = { name: string; description: string; run: (args: string[]) => Promise<number> };
 
@@ -17,6 +21,10 @@ const verbs: Record<string, Verb> = {
 	status,
 	ask,
 	answer,
+	doctor,
+	top,
+	init,
+	ui,
 };
 
 function printUsage() {

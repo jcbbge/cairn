@@ -79,8 +79,15 @@ bun install || die "bun install failed -- see the bun output above for the reaso
 
 RUNNER_LOG="/tmp/cairn-runner-$(basename "$(pwd)").log"
 
+# Uses `cairn doctor`'s exit code, not a grep on `cairn status`'s JSON: d021
+# (reproduced live on the machine this fix was written on) showed a status
+# check pinned to one FIXED probe key can get permanently poisoned by
+# stuck-sqlite engine state after certain restart sequences, reporting
+# "down" forever even while the substrate works fine -- doctor (and status,
+# now sharing the same probe) uses a brand-new random key every call instead,
+# so this wait can never hang on that class of false-down report.
 runner_reports_up() {
-	bun run src/cli/index.ts status 2>/dev/null | grep -q '"runner":"up"'
+	bun run src/cli/index.ts doctor >/dev/null 2>&1
 }
 
 if runner_reports_up; then
@@ -94,7 +101,7 @@ else
 	echo "    runner supervisor started (pid $!), log: ${RUNNER_LOG}"
 fi
 
-step "Waiting for 'cairn status' to report the runner up (bounded, up to 150s -- envoy reconnection after a fresh start can take a while, see README's 'Runner resilience')"
+step "Waiting for 'cairn doctor' to report all-up (bounded, up to 150s -- envoy reconnection after a fresh start can take a while, see README's 'Runner resilience')"
 runner_up=0
 for _ in $(seq 1 150); do
 	if runner_reports_up; then
@@ -113,9 +120,10 @@ cat <<EOF
 You're live. Engine and runner are both up.
 
 Try these first:
+  bun run src/cli/index.ts doctor
   bun run src/cli/index.ts emit my-trajectory build trace "hello cairn"
   bun run src/cli/index.ts read my-trajectory
-  bun run src/cli/index.ts status
+  bun run src/cli/index.ts top
 
 Next: docs/ONBOARDING.md walks through a guided first hour.
 EOF

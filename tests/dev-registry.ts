@@ -27,10 +27,11 @@ import { nebula } from "../src/actors/nebula";
 import { gate } from "../src/actors/gate";
 import { orchestrator } from "../src/actors/orchestrator";
 import { telemetry } from "../src/actors/telemetry";
+import { trajectoryIndex } from "../src/actors/index";
 import { nebula_dev_d } from "../src/adapter/dev-nebula";
 
 export function createDevRegistry() {
-	return setup({ use: { nebula, gate, orchestrator, telemetry, nebula_dev_d } });
+	return setup({ use: { nebula, gate, orchestrator, telemetry, index: trajectoryIndex, nebula_dev_d } });
 }
 
 export type DevRegistry = ReturnType<typeof createDevRegistry>;

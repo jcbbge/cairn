@@ -1,4 +1,5 @@
 import { createClient } from "rivetkit/client";
+import { checkRunnerServingFresh } from "./doctor";
 
 const ACTOR_NAME = process.env.CAIRN_NEBULA_ACTOR ?? "nebula";
 
@@ -12,27 +13,19 @@ async function checkEngine(endpoint: string): Promise<{ up: boolean; detail: str
 	}
 }
 
-// getOrCreate()/resolve() only create the actor's engine-side record -- that succeeds
-// even with zero runners registered for ACTOR_NAME. The only way to prove a runner is
-// actually attached is to send it an action and read the error code: the engine replies
-// group=guard code=actor_wake_retries_exceeded when no runner ever claims the actor
-// (confirmed empirically against this engine), vs group=actor code=action_not_found
-// once a runner picks it up and the action name itself is what's wrong. The action name
-// used here doesn't need to exist -- either way, the response tells us whether a runner
-// answered.
+// d021, reproduced live: a FIXED probe key (this file's own
+// "__cairn_status_probe__", before this fix) can get permanently poisoned
+// by stuck-sqlite engine state after certain restart sequences
+// (actor_ready_timeout / no_envoys / "transaction coordinator is closed"
+// forever, only cleared by a full .data wipe) -- so this exact check could
+// report "down" forever even while the substrate worked fine on every other
+// key. `cairn doctor`'s checkRunnerServingFresh (src/cli/verbs/doctor.ts)
+// probes a brand-new random key every call instead, so this class of
+// false-down report cannot recur; status now shares that same probe rather
+// than keeping its own fixed-key copy.
 async function checkRunner(client: any): Promise<{ up: boolean; detail: string }> {
-	try {
-		await client[ACTOR_NAME]
-			.getOrCreate(["__cairn_status_probe__"], { signal: AbortSignal.timeout(4000) })
-			.action({ name: "__cairn_status_probe_action__", args: [] });
-		return { up: true, detail: `actor "${ACTOR_NAME}" answered an action call` };
-	} catch (err) {
-		const code = (err as { code?: string })?.code;
-		if (code === "action_not_found") {
-			return { up: true, detail: `actor "${ACTOR_NAME}" has a runner attached (probe action, as expected, not found)` };
-		}
-		return { up: false, detail: err instanceof Error ? err.message : String(err) };
-	}
+	const result = await checkRunnerServingFresh(client);
+	return { up: result.ok, detail: result.line };
 }
 
 const verb = {
@@ -59,7 +52,7 @@ const verb = {
 				runner: runner.up ? "up" : "down",
 				runnerDetail: runner.detail,
 				actor: ACTOR_NAME,
-				trajectories: "unavailable via public client API (ActorAccessor exposes no list method)",
+				trajectories: "run `cairn top` for a live list (indexed trajectories only -- see its own note)",
 			}),
 		);
 		return 0;

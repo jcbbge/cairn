@@ -141,16 +141,63 @@ For local iteration without supervision: `bun run src/registry.ts` (or
 bun run src/cli/index.ts status
 ```
 
-Real output:
+Real output (regenerated after the cockpit landed — `status` now shares
+`cairn doctor`'s fresh-random-actor-key probe, see step 4.5 below):
 
 ```
-{"engine":"up","engineDetail":"http://localhost:6420 -> HTTP 308","runner":"up","runnerDetail":"actor \"nebula\" has a runner attached (probe action, as expected, not found)","actor":"nebula","trajectories":"unavailable via public client API (no list method on ActorAccessor) -- see ws-e-notes.md"}
+{"engine":"up","engineDetail":"http://localhost:6420 -> HTTP 308","runner":"up","runnerDetail":"runner SERVING (fresh actor key \"nebula\" has a runner attached)","actor":"nebula","trajectories":"run `cairn top` for a live list (indexed trajectories only -- see its own note)"}
 ```
 
 (A `level=warn ... action_not_found` line on stderr right before this is
 expected — `status` proves a runner is attached by calling a deliberately
-nonexistent action and reading the error code back; a `runner: down` verdict
-would instead show `actor_wake_retries_exceeded`.)
+nonexistent action on a brand-new actor key and reading the error code back;
+a `runner: down` verdict would instead show `actor_ready_timeout` or
+`no_envoys`.)
+
+### 4.5. The cockpit: doctor, top, init
+
+Before or instead of `status`, three tools built to make "is it actually
+running / what's actually happening" a one-command answer, no interpretation
+required:
+
+```sh
+bun run src/cli/index.ts doctor
+```
+
+A truthful checklist, one line each, plain ASCII `ok`/`FAIL`: `cairn` on
+PATH, `RIVET_ENDPOINT` set, docker daemon reachable, engine container
+healthy (+ image pin), runner process alive, runner actually serving (a
+fresh random actor key every call — never the same key twice, so this can
+never get permanently stuck reporting "down" the way a check pinned to one
+fixed key once could), and a real emit+read round-trip on a throwaway
+trajectory. Exits 0 iff everything passes; a failing line prints its own
+remedy in plain language.
+
+```sh
+bun run src/cli/index.ts top
+```
+
+One line per trajectory that has emitted at least once: stars currently
+alive (a `claim` with no terminal trace yet), trace count, open questions,
+open orchestrator gates, last activity, age. `--watch` repaints every couple
+of seconds (a deliberate, documented exception to "no polling loops" — this
+is an operator render tool, not product code, and there's no push-based way
+to learn a brand-new trajectory exists). Trajectories from before this
+feature shipped won't appear; the command says so in its own output rather
+than hiding the gap.
+
+```sh
+cd /tmp/some-other-project   # any directory, doesn't have to be this repo
+bun run /path/to/cairn/src/cli/index.ts init my-project
+cat cairn.toml
+```
+
+Writes `cairn.toml`: a trajectory default (so every verb's trajectory
+positional becomes optional from that directory on) and an `[agents]`
+section (default harness for a spawned star, plus per-role overrides —
+`spawnStar` reads it when the caller doesn't specify an agent). `cairn init`
+also prints the two lines to paste into that project's own agent
+instructions.
 
 ### 5. Your first trace
 
@@ -165,6 +212,26 @@ wrote, `read` reads it back from the store):
 ```json
 {"id":"eadbe838-f13b-4934-b57b-ff9fcd435752","ts":"2026-08-06T18:45:01.463Z","star":"jrg","topic":"build","kind":"trace","body":"hello cairn","weight":1}
 ```
+
+### 5.5. Watch it, don't grep it
+
+Everything above works from a plain shell, but you don't have to watch the
+substrate that way. In another shell:
+
+```sh
+bun run src/cli/index.ts ui
+```
+
+This opens a browser tab and stays there — a dark, live point cloud of the
+whole substrate, not a terminal. The trace from step 5 is already a point in
+it. Leave the tab open and re-run step 6's `emit` in a plain shell: the new
+point ignites live, no reload. Ask a question (step 9 below) while the tab
+is open and watch a bright, beating flare appear the instant it opens —
+click it and the exact `cairn answer` line is sitting there ready to copy;
+answering it makes the flare resolve and fade. `space` pauses the slow
+autonomous orbit, `1`-`9` flies the camera to a trajectory from the picker
+on the left, `?` shows the rest. See the README's "The UI" section for what
+each part of the view means.
 
 ### 6. Watch it arrive live
 

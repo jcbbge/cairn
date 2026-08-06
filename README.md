@@ -78,14 +78,62 @@ Clone Cairn and bring it up, then confirm it's working:
    what each does.
 ```
 
+## The UI
+
+```sh
+cairn ui
+```
+
+One command, a browser tab that stays open all day next to your editor — no terminal
+dashboard, no polling. It's a dark, live point cloud of the whole substrate: every
+trace, claim, and finding is a point that ignites on arrival and settles as it decays;
+fleet members show up as pulsing stars that go quiet the moment their terminal trace
+lands; an open question or gate is a flare that keeps beating, unmissable, until someone
+answers it — click it and the exact `cairn answer` line is sitting there ready to copy.
+A picker on the left lists every trajectory the substrate knows about with a feel for
+how much is happening in each; press `1`-`9` to fly the camera to one, `space` to pause
+the slow autonomous orbit, `?` for the two other keys that matter. Updates arrive over a
+live stream, not a refresh timer — kill and restart the engine mid-session and the health
+strip goes red, then green again, with the page never reloading.
+
+With a local embedding endpoint configured (`cairn.toml`'s `[ui]` section:
+`embeddings_url` / `embeddings_model`), points settle into real semantic neighborhoods.
+Without one, they still cluster deterministically by topic and star, so the space
+never looks arbitrary even with nothing else running.
+
+## The Cockpit
+
+```sh
+cairn doctor   # truthful checklist: PATH, endpoint, docker, engine, runner, round-trip
+cairn top      # one line per trajectory: stars alive, traces, open Q/gates, last activity, age
+cairn init     # writes ./cairn.toml (trajectory default + [agents] spawn config)
+```
+
+`cairn doctor` answers "is it actually running" honestly and fast: it probes a brand-new
+random actor key on every call (never a fixed one), which is why it can never get stuck
+reporting "down" forever the way a fixed-key probe once could — see Development below.
+Exits 0 iff everything passes; on failure it prints the failing line's remedy in plain
+language, not just a code.
+
+`cairn top` answers "what's actually happening" — every trajectory that has emitted at
+least once is tracked by a small registry-side index actor (there's no way to *list*
+trajectories from the public client API otherwise); `--watch` repaints every couple of
+seconds. Trajectories from before this feature shipped won't appear — that's disclosed
+in the command's own output, not silently swallowed.
+
+`cairn init [trajectory]` writes a `cairn.toml` (trajectory default, `[agents]` harness
+config) so every other verb can drop the trajectory positional and `spawnStar` picks a
+default harness when the caller doesn't specify one.
+
 ## Architecture
 
 | Piece | What it is |
 |---|---|
 | `nebula` actor | Append-only trace store per trajectory: `emit`, `read`, `readCompost`, `lines`; push broadcast on every emit; drift-free decay cron moving below-floor traces to compost |
 | `gate` actor | nQ: `ask` suspends the caller until `answer` arrives; every question gets its own single-use queue channel; `open()` lists unanswered questions |
-| star adapter | `spawnStar({trajectory, agent, prompt})` — drives Claude Code (via [sandbox-agent](https://github.com/rivet-dev/sandbox-agent)) or pi (headless); guarantees exactly one `claim` trace at start and exactly one terminal trace (`done` or a failure `finding`) — "finished" is a durable fact, never inferred from process liveness |
-| `cairn` CLI | `emit · read · watch · lines · ask · answer · status` — identical from any harness or plain shell via `RIVET_ENDPOINT` |
+| `index` actor | Registry-side trajectory index (key `["index","global"]`): the only way to answer "what trajectories exist" — updated by a fire-and-forget call from nebula's own `emit` action |
+| star adapter | `spawnStar({trajectory, agent, prompt})` — drives Claude Code (via [sandbox-agent](https://github.com/rivet-dev/sandbox-agent)) or pi (headless); guarantees exactly one `claim` trace at start and exactly one terminal trace (`done` or a failure `finding`) — "finished" is a durable fact, never inferred from process liveness. `agent` is optional if `./cairn.toml` supplies an `[agents]` default. |
+| `cairn` CLI | `emit · read · watch · lines · ask · answer · status · doctor · top · init · ui` — identical from any harness or plain shell via `RIVET_ENDPOINT` |
 
 Everything above rides one primitive: a self-hosted [Rivet](https://rivet.dev) Actors
 engine in a single Docker container. Actor state is durable, queues suspend and resume,
@@ -146,11 +194,13 @@ plain shell or another directory, export the vars first (`RIVET_ENDPOINT` at min
 
 **See a trace flow.**
 ```sh
+bun run src/cli/index.ts doctor                                    # is it actually running?
 bun run src/cli/index.ts emit my-trajectory build trace "hello cairn"
 bun run src/cli/index.ts read my-trajectory
 bun run src/cli/index.ts watch my-trajectory &   # push subscription, not a poll loop
 bun run src/cli/index.ts emit my-trajectory build trace "watch me arrive live"
 bun run src/cli/index.ts status
+bun run src/cli/index.ts top                                        # what trajectories exist, and what's alive in each
 ```
 
 **Ask and answer (nQ).**

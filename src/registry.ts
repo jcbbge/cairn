@@ -4,6 +4,7 @@ import { nebula } from "./actors/nebula";
 import { gate } from "./actors/gate";
 import { orchestrator } from "./actors/orchestrator";
 import { telemetry } from "./actors/telemetry";
+import { trajectoryIndex } from "./actors/index";
 
 function logRunner(obj: Record<string, unknown>) {
 	console.error(JSON.stringify({ ts: new Date().toISOString(), source: "registry", ...obj }));
@@ -21,7 +22,7 @@ function logRunner(obj: Record<string, unknown>) {
 // (verified empirically this session) without changing rivetkit's own
 // signal-handling mechanism.
 export const registry = setup({
-	use: { hello, nebula, gate, orchestrator, telemetry },
+	use: { hello, nebula, gate, orchestrator, telemetry, index: trajectoryIndex },
 	shutdown: { gracePeriodMs: 5_000 },
 });
 
@@ -51,4 +52,4 @@ process.on("unhandledRejection", (reason) => {
 });
 
 registry.start();
-logRunner({ kind: "started", pid: process.pid, actors: Object.keys({ hello, nebula, gate, orchestrator, telemetry }) });
+logRunner({ kind: "started", pid: process.pid, actors: Object.keys({ hello, nebula, gate, orchestrator, telemetry, index: trajectoryIndex }) });
