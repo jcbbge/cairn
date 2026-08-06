@@ -23,4 +23,8 @@ Format: `YYYY-MM-DD | decision | reason`
 2026-08-06 | Adapter paths: claude-code via sandbox-agent embedded mode, pi via direct Bun.spawn headless fallback (liveness via child.exited) | WS-D smoke gate: sandbox-agent has no installer/discovery path for existing pi installs; pre-authorized fallback taken, not a double failure
 2026-08-06 | Process liveness probes use kill(pid,0), never pgrep -F | WS-D empirical: macOS pgrep -F does not match by pid (false negatives)
 2026-08-06 | Adapter clears internal bookkeeping BEFORE broadcasting terminal traces | WS-D found a real cross-process race (observer could see done while activeStars still held the star); fixed by ordering, not waiting
+2026-08-06 | Orchestrator human gates use native workflow queue suspension (ctx.queue.next), NOT gate.ts's action-level nQ | WS-H: only the workflow queue is replay-checkpointed; answer() action mirrors gate.ts's shape so cairn answer semantics stay uniform
+2026-08-06 | Dev test registries must declare EVERY actor type their trajectories touch | WS-H: engine routed a nebula wake to a runner that only declared its own actors — wake landed nowhere
+2026-08-06 | Async work inside a workflow step's subscription callbacks must be collected and awaited before the step resolves | WS-H: fire-and-forget calls are torn down silently at step return
+2026-08-06 | Post-engine-restart assertions re-query the durable store (bounded-retry read), never trust pre-restart subscriptions | WS-H: live subscriptions are not guaranteed to keep delivering across a restart
 
