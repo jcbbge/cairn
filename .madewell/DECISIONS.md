@@ -17,4 +17,7 @@ Format: `YYYY-MM-DD | decision | reason`
 2026-08-06 | Decay runs on c.cron.every (engine-persisted, drift-free; 5000ms interval floor), decay config lives in c.state not c.vars | rivetkit 2.3.10 hardcodes createVars input=undefined (real bug, found by WS-B); schedule.after would drift
 2026-08-06 | lines(topic) aggregates by star within topic, most-emits-first, ties by accumulated weight | WS-B design decision on an under-specified brief line; revisit if WS-F expects a different axis
 2026-08-06 | Actor-hosted store CONFIRMED viable at target scale | WS-B bench: 1000.3 emits/min for 3min, 0/3000 failures, emit p95 10.97ms — kickoff risk retired
+2026-08-06 | nQ uses one single-use dynamically-named queue channel per question (q:<id>), no shared question queue | WS-C empirical: rivetkit queue checkout is one-outstanding-per-queue-name; a shared queue crashes the run handler on the second concurrent ask
+2026-08-06 | Client teardown is .dispose(), never .disconnect() | WS-C empirical: .disconnect() proxies into a doomed action call in rivetkit 2.3.10
+2026-08-06 | Herdr pane tokens: reuse existing $q token, source-tagged custom:cairn | WS-C: distinguishable from Tower's custom:spine writes without inventing a new token the sidebar doesn't render
 

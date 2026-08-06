@@ -4,16 +4,19 @@ import read from "./verbs/read";
 import watch from "./verbs/watch";
 import lines from "./verbs/lines";
 import status from "./verbs/status";
+import ask from "./verbs/ask";
+import answer from "./verbs/answer";
 
 type Verb = { name: string; description: string; run: (args: string[]) => Promise<number> };
 
-// WS-C wires ask/answer in here at merge with one import + one map entry each.
 const verbs: Record<string, Verb> = {
 	emit,
 	read,
 	watch,
 	lines,
 	status,
+	ask,
+	answer,
 };
 
 function printUsage() {

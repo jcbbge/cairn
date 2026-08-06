@@ -18,7 +18,6 @@
   },
 
   "discovery": [
-    { "id": "d003", "item": "WS-C gate + Herdr integration: nQ via queue request/reply mirrored as traces, herdr notification ≤1s, pane tokens set/cleared, cairn ask/answer verbs", "scope": "gate", "dependsOn": [] },
     { "id": "d004", "item": "WS-D star adapter: sandbox-agent smoke test (CC AND pi), spawn/claim/stream/done lifecycle, kill/crash truthfulness, pane-rename wiring", "scope": "adapter", "dependsOn": [] },
     { "id": "d008", "item": "coordwatch v2 whimsy: living stigmergy visualization (stars, pheromones with real decay weights, desire lines) on :6430 — operator redirect from barebones v1", "scope": "dev-tooling", "dependsOn": [] },
     { "id": "d006", "item": "WS-F acceptance run: scripted scenario + assertions per kickoff brief §16, executed by a fresh non-author agent from the README alone; G2 gate before it", "scope": "acceptance", "dependsOn": ["d002", "d003", "d004", "d005"] },
@@ -26,7 +25,6 @@
   ],
 
   "active": [
-    { "id": "d003", "cycle": ".madewell/cycles/c003.json" },
     { "id": "d004", "cycle": ".madewell/cycles/c004.json" },
     { "id": "d008", "cycle": ".madewell/cycles/c006.json" }
   ],
