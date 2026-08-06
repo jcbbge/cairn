@@ -1,0 +1,374 @@
+// WS-D star-runtime adapter (Cairn). Spawns a worker agent, posts a `claim`
+// trace at start, streams meaningful events, and lands EXACTLY ONE terminal
+// trace (`done` or `finding`) — so "finished" is a fact in the trace store,
+// never an inference from process liveness. No star-to-star RPC; the only
+// coordination surface is the nebula actor's `emit` action.
+//
+// Task 1 smoke verdict (2026-08-06, see .madewell/work/reports/ws-d-notes.md):
+// claude works through sandbox-agent embedded mode. pi hangs — `createSession`
+// never resolves (GET /v1/agents reports installed=false and sandbox-agent has
+// no managed installer for pi, unlike its agent_manager.install_claude). pi
+// therefore uses the pre-authorized headless fallback: a direct subprocess of
+// the existing `pi` install, with liveness from the OS process exit event,
+// never from watching stdout text.
+import { createClient } from "rivetkit/client";
+import { SandboxAgent } from "sandbox-agent";
+import { local } from "sandbox-agent/local";
+
+export type TraceKind = "trace" | "claim" | "finding" | "done";
+
+// Mirrors the frozen shape in .madewell/work/packages/_shared-contract.md.
+// Defined locally per the WS-D brief: never import WS-B's src/schema.ts.
+export type Trace = {
+	id: string;
+	ts: string;
+	star: string;
+	topic: string;
+	kind: TraceKind;
+	body: string;
+	weight: number;
+};
+
+export type SpawnAgent = "claude-code" | "pi";
+
+export type SpawnStarOptions = {
+	trajectory: string;
+	agent: SpawnAgent;
+	prompt: string;
+	cwd?: string;
+	/** If this star runs inside an existing Herdr pane, rename it to the star's role. */
+	herdrPaneId?: string;
+	rivetEndpoint?: string;
+};
+
+type StarPath = "sandbox-agent" | "headless";
+
+type StarRecord = {
+	starId: string;
+	agent: SpawnAgent;
+	path: StarPath;
+	pid?: number;
+	sandboxPort?: number;
+	terminal: boolean;
+};
+
+// Read lazily (not as a module-level const) so a test process can set
+// CAIRN_NEBULA_ACTOR after this module is first imported but before spawnStar
+// is called — ES module top-level code runs at import time, before any
+// statement in the importing file, so a frozen top-level const here would
+// have already captured the default before a test got a chance to override it.
+function actorName(): string {
+	return process.env.CAIRN_NEBULA_ACTOR ?? "nebula";
+}
+const MAX_BODY_BYTES = 10_000;
+const DISPOSE_TIMEOUT_MS = 5_000;
+
+// null = no sandbox-agent mapping for this Cairn agent id; drive it headless instead.
+const SANDBOX_AGENT_HARNESS: Record<SpawnAgent, "claude" | null> = {
+	"claude-code": "claude",
+	pi: null,
+};
+
+const activeStars = new Map<string, StarRecord>();
+
+export function getStarProcessId(starId: string): number | undefined {
+	return activeStars.get(starId)?.pid;
+}
+
+export function getStarRecord(starId: string): Readonly<StarRecord> | undefined {
+	const record = activeStars.get(starId);
+	return record ? { ...record } : undefined;
+}
+
+export function getActiveStarIds(): string[] {
+	return [...activeStars.keys()];
+}
+
+function truncateBody(body: string): string {
+	if (body.length <= MAX_BODY_BYTES) return body;
+	return `${body.slice(0, MAX_BODY_BYTES - 30)}...[truncated by ws-d adapter]`;
+}
+
+function makeClient(endpoint?: string) {
+	return createClient(endpoint ?? process.env.RIVET_ENDPOINT ?? "http://localhost:6420") as any;
+}
+
+async function emit(
+	client: any,
+	trajectory: string,
+	input: { star: string; topic: string; kind: TraceKind; body: string; weight?: number },
+): Promise<Trace> {
+	const result = await client[actorName()].getOrCreate([trajectory]).emit({
+		star: input.star,
+		topic: input.topic,
+		kind: input.kind,
+		body: truncateBody(input.body),
+		weight: input.weight ?? 1,
+	});
+	return result as Trace;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error(`TIMEOUT after ${ms}ms`)), ms);
+		promise.then(
+			(v) => {
+				clearTimeout(timer);
+				resolve(v);
+			},
+			(e) => {
+				clearTimeout(timer);
+				reject(e);
+			},
+		);
+	});
+}
+
+/** Belt-and-suspenders: force-kill whatever is bound to a local port. Used
+ * only as a fallback after the SDK's own dispose() has already been tried —
+ * see ws-d-notes.md for the observed case where dispose() itself hung. */
+async function killByPort(port: number): Promise<void> {
+	const proc = Bun.spawn(["lsof", "-ti", `:${port}`], { stdout: "pipe", stderr: "pipe" });
+	const out = await new Response(proc.stdout).text();
+	await proc.exited;
+	for (const pid of out.split("\n").map((s) => s.trim()).filter(Boolean)) {
+		try {
+			process.kill(Number(pid), "SIGKILL");
+		} catch {
+			// already dead
+		}
+	}
+}
+
+async function pidForPort(port: number): Promise<number | undefined> {
+	const proc = Bun.spawn(["lsof", "-ti", `:${port}`], { stdout: "pipe", stderr: "pipe" });
+	const out = await new Response(proc.stdout).text();
+	await proc.exited;
+	const first = out.split("\n").map((s) => s.trim()).filter(Boolean)[0];
+	return first ? Number(first) : undefined;
+}
+
+async function renamePane(paneId: string, label: string): Promise<{ ok: boolean; detail: string }> {
+	try {
+		const proc = Bun.spawn(["herdr", "pane", "rename", paneId, label], { stdout: "pipe", stderr: "pipe" });
+		const [out, err] = await Promise.all([
+			new Response(proc.stdout).text(),
+			new Response(proc.stderr).text(),
+		]);
+		const code = await proc.exited;
+		if (code === 0) return { ok: true, detail: out.trim() || "renamed" };
+		return { ok: false, detail: `exit ${code}: ${(err || out).trim()}` };
+	} catch (err) {
+		return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+	}
+}
+
+async function* streamLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+	const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+	let buffer = "";
+	while (true) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		buffer += value;
+		let idx: number;
+		while ((idx = buffer.indexOf("\n")) >= 0) {
+			const line = buffer.slice(0, idx);
+			buffer = buffer.slice(idx + 1);
+			if (line.length > 0) yield line;
+		}
+	}
+	if (buffer.length > 0) yield buffer;
+}
+
+// Coarse pi --mode json event types worth a trace; per-token text_delta noise
+// is dropped to keep the trace store readable and bodies small.
+const PI_COARSE_EVENTS = new Set(["agent_start", "turn_start", "turn_end", "agent_end", "agent_settled", "error"]);
+
+function shouldStreamPiEvent(line: string): boolean {
+	try {
+		const parsed = JSON.parse(line);
+		return typeof parsed?.type === "string" && PI_COARSE_EVENTS.has(parsed.type);
+	} catch {
+		return true; // non-JSON stdout is unexpected — surface it rather than drop it silently
+	}
+}
+
+/**
+ * Spawn a star: a worker agent driving `claude-code` or `pi` against a
+ * one-shot prompt. Returns once the `claim` trace has landed and the
+ * underlying process/session is confirmed started — the rest (event
+ * streaming, the terminal trace) continues in the background so a caller can
+ * still observe or kill the star mid-run.
+ */
+export async function spawnStar(opts: SpawnStarOptions): Promise<string> {
+	const starId = `cairn-star-${crypto.randomUUID()}`;
+	const path: StarPath = SANDBOX_AGENT_HARNESS[opts.agent] ? "sandbox-agent" : "headless";
+	const record: StarRecord = { starId, agent: opts.agent, path, terminal: false };
+	activeStars.set(starId, record);
+
+	if (path === "headless") {
+		await runHeadless(starId, record, opts);
+	} else {
+		await runSandboxAgent(starId, record, opts);
+	}
+
+	return starId;
+}
+
+async function runHeadless(starId: string, record: StarRecord, opts: SpawnStarOptions): Promise<void> {
+	const client = makeClient(opts.rivetEndpoint);
+	const child = Bun.spawn(
+		["pi", "-p", "--no-extensions", "--no-context-files", "--no-tools", "--mode", "json", opts.prompt],
+		{ cwd: opts.cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore" },
+	);
+	record.pid = child.pid;
+
+	await emit(client, opts.trajectory, {
+		star: starId,
+		topic: opts.trajectory,
+		kind: "claim",
+		body: JSON.stringify({ starId, agent: opts.agent, path: "headless", pid: child.pid, cwd: opts.cwd ?? process.cwd() }),
+	});
+
+	if (opts.herdrPaneId) {
+		const rename = await renamePane(opts.herdrPaneId, `star:${starId}`);
+		await emit(client, opts.trajectory, {
+			star: starId,
+			topic: opts.trajectory,
+			kind: "trace",
+			body: `herdr pane rename ${opts.herdrPaneId}: ${rename.ok ? "ok" : "failed"} — ${rename.detail}`,
+		}).catch(() => {});
+	}
+
+	void finishHeadless(starId, record, client, child, opts);
+}
+
+async function finishHeadless(
+	starId: string,
+	record: StarRecord,
+	client: any,
+	child: ReturnType<typeof Bun.spawn>,
+	opts: SpawnStarOptions,
+): Promise<void> {
+	try {
+		for await (const line of streamLines(child.stdout as ReadableStream<Uint8Array>)) {
+			if (shouldStreamPiEvent(line)) {
+				await emit(client, opts.trajectory, { star: starId, topic: opts.trajectory, kind: "trace", body: line }).catch(() => {});
+			}
+		}
+	} catch {
+		// stdout stream errors (e.g. the process was killed) must never suppress the terminal trace below
+	}
+
+	const exitCode = await child.exited;
+	const signal = child.signalCode ?? null;
+	record.terminal = true;
+	// Clear bookkeeping BEFORE emitting the terminal trace: an observer reacting
+	// to the trace (via its own emit-await or the actor's broadcast) must never
+	// be able to see a "done"/"finding" star still listed as active.
+	activeStars.delete(starId);
+
+	if (exitCode === 0 && !signal) {
+		await emit(client, opts.trajectory, {
+			star: starId,
+			topic: opts.trajectory,
+			kind: "done",
+			body: JSON.stringify({ starId, agent: opts.agent, exitCode }),
+		}).catch(() => {});
+	} else {
+		const stderrTail = await new Response(child.stderr as ReadableStream<Uint8Array>).text().catch(() => "");
+		await emit(client, opts.trajectory, {
+			star: starId,
+			topic: opts.trajectory,
+			kind: "finding",
+			body: JSON.stringify({ starId, agent: opts.agent, exitCode, signal, stderrTail: stderrTail.slice(-2000) }),
+		}).catch(() => {});
+	}
+
+	await client.dispose().catch(() => {});
+}
+
+async function runSandboxAgent(starId: string, record: StarRecord, opts: SpawnStarOptions): Promise<void> {
+	const client = makeClient(opts.rivetEndpoint);
+	const harnessAgentId = SANDBOX_AGENT_HARNESS[opts.agent];
+	if (!harnessAgentId) throw new Error(`spawnStar: no sandbox-agent mapping for agent "${opts.agent}"`);
+
+	const sandbox = await SandboxAgent.start({ sandbox: local({ log: "pipe" }) });
+	const port = Number(sandbox.sandboxId?.split(":").pop());
+	const pid = Number.isFinite(port) ? await pidForPort(port) : undefined;
+	record.pid = pid;
+	record.sandboxPort = Number.isFinite(port) ? port : undefined;
+
+	await emit(client, opts.trajectory, {
+		star: starId,
+		topic: opts.trajectory,
+		kind: "claim",
+		body: JSON.stringify({
+			starId,
+			agent: opts.agent,
+			path: "sandbox-agent",
+			pid,
+			port,
+			note: "pid is the sandbox-agent server process; it supervises the claude subprocess it launches internally",
+		}),
+	});
+
+	if (opts.herdrPaneId) {
+		const rename = await renamePane(opts.herdrPaneId, `star:${starId}`);
+		await emit(client, opts.trajectory, {
+			star: starId,
+			topic: opts.trajectory,
+			kind: "trace",
+			body: `herdr pane rename ${opts.herdrPaneId}: ${rename.ok ? "ok" : "failed"} — ${rename.detail}`,
+		}).catch(() => {});
+	}
+
+	void finishSandboxAgent(starId, record, client, sandbox, harnessAgentId, opts);
+}
+
+async function finishSandboxAgent(
+	starId: string,
+	record: StarRecord,
+	client: any,
+	sandbox: SandboxAgent,
+	harnessAgentId: "claude",
+	opts: SpawnStarOptions,
+): Promise<void> {
+	try {
+		const session = await sandbox.createSession({ agent: harnessAgentId, cwd: opts.cwd ?? "/tmp" });
+		const unsubscribe = session.onEvent((event) => {
+			void emit(client, opts.trajectory, {
+				star: starId,
+				topic: opts.trajectory,
+				kind: "trace",
+				body: JSON.stringify({ sender: event.sender, payload: event.payload }),
+			}).catch(() => {});
+		});
+
+		const result = await session.prompt([{ type: "text", text: opts.prompt }]);
+		unsubscribe();
+		await sandbox.destroySession(session.id).catch(() => {});
+
+		record.terminal = true;
+		activeStars.delete(starId);
+		await emit(client, opts.trajectory, {
+			star: starId,
+			topic: opts.trajectory,
+			kind: "done",
+			body: JSON.stringify({ starId, agent: opts.agent, result }),
+		}).catch(() => {});
+	} catch (err) {
+		record.terminal = true;
+		activeStars.delete(starId);
+		await emit(client, opts.trajectory, {
+			star: starId,
+			topic: opts.trajectory,
+			kind: "finding",
+			body: `sandbox-agent session failed: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`,
+		}).catch(() => {});
+	} finally {
+		await withTimeout(sandbox.dispose(), DISPOSE_TIMEOUT_MS).catch(() => {});
+		if (record.sandboxPort) await killByPort(record.sandboxPort).catch(() => {});
+		await client.dispose().catch(() => {});
+	}
+}

@@ -20,4 +20,7 @@ Format: `YYYY-MM-DD | decision | reason`
 2026-08-06 | nQ uses one single-use dynamically-named queue channel per question (q:<id>), no shared question queue | WS-C empirical: rivetkit queue checkout is one-outstanding-per-queue-name; a shared queue crashes the run handler on the second concurrent ask
 2026-08-06 | Client teardown is .dispose(), never .disconnect() | WS-C empirical: .disconnect() proxies into a doomed action call in rivetkit 2.3.10
 2026-08-06 | Herdr pane tokens: reuse existing $q token, source-tagged custom:cairn | WS-C: distinguishable from Tower's custom:spine writes without inventing a new token the sidebar doesn't render
+2026-08-06 | Adapter paths: claude-code via sandbox-agent embedded mode, pi via direct Bun.spawn headless fallback (liveness via child.exited) | WS-D smoke gate: sandbox-agent has no installer/discovery path for existing pi installs; pre-authorized fallback taken, not a double failure
+2026-08-06 | Process liveness probes use kill(pid,0), never pgrep -F | WS-D empirical: macOS pgrep -F does not match by pid (false negatives)
+2026-08-06 | Adapter clears internal bookkeeping BEFORE broadcasting terminal traces | WS-D found a real cross-process race (observer could see done while activeStars still held the star); fixed by ordering, not waiting
 
