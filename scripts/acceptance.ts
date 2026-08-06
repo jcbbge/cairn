@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
-// WS-F2 acceptance script (Cairn, section 16), ROUND 2. Fresh-agent
-// acceptance run against a clean clone, engine + supervised registry runner
-// already brought up per README.md alone. Written independently of the
-// round-1 WS-F acceptance script: this version exercises the round-2 fixes
-// directly (cairn answer addressing BOTH gate kinds; the doorbell's
-// --orchestrator coverage) rather than assuming the round-1 workaround
-// (scripts/release-orchestrator-gate.ts) is still needed.
+// Cairn acceptance suite: an end-to-end exercise of the whole substrate
+// against a live engine + supervised registry runner brought up per
+// README.md — mixed-agent fleet through traces only, the human gate
+// (cairn answer addresses BOTH gate kinds; doorbell --orchestrator
+// coverage), restart survival, decay, desire lines, isolation, and the
+// no-polling/no-RPC grep gates. This is a full test suite, not a minimal
+// example — for a first orchestrated plan, start from docs/ONBOARDING.md.
 //
 // No mocks. No polling loops -- every wait below is a bounded deadline loop
 // (explicitly tolerated by _shared-contract.md's hard laws as "bounded

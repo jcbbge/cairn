@@ -59,7 +59,7 @@ const verb = {
 				runner: runner.up ? "up" : "down",
 				runnerDetail: runner.detail,
 				actor: ACTOR_NAME,
-				trajectories: "unavailable via public client API (no list method on ActorAccessor) -- see ws-e-notes.md",
+				trajectories: "unavailable via public client API (ActorAccessor exposes no list method)",
 			}),
 		);
 		return 0;
