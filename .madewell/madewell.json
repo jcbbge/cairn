@@ -20,12 +20,14 @@
   "discovery": [
     { "id": "d009", "item": "characterize transient actor_wake_retries_exceeded flakiness under concurrent dev registries (WS-C ~2/10 runs, coordinator 1/3 on adapter kill test) — resolve or bound before/within WS-F", "scope": "platform", "dependsOn": [] },
     { "id": "d010", "item": "WS-H orchestrator workflow + telemetry actors: waves via checkpointed steps, human gates via queue suspension, teardown rollback, restart survival — the kickoff decomposition (§12) never assigned these two BUILD-NEW actors; required by §16 scenario", "scope": "orchestrator", "dependsOn": [] },
+    { "id": "d011", "item": "coordwatch v3 emergence: pheromone-following mote swarm (desire lines emerge from traffic), firefly-sync blinks, traffic-thresholded L-system fractals — operator redirect on v2", "scope": "dev-tooling", "dependsOn": [] },
     { "id": "d006", "item": "WS-F acceptance run: scripted scenario + assertions per kickoff brief §16, executed by a fresh non-author agent from the README alone; G2 gate before it", "scope": "acceptance", "dependsOn": ["d002", "d003", "d004", "d005"] },
     { "id": "d007", "item": "Distribution decisions before public publish: LICENSE (Rivet deps are Apache-2.0), repo host/org, whether .madewell/ ships in the public repo or stays a dev-clone overlay", "scope": "distribution", "dependsOn": [] }
   ],
 
   "active": [
-    { "id": "d010", "cycle": ".madewell/cycles/c007.json" }
+    { "id": "d010", "cycle": ".madewell/cycles/c007.json" },
+    { "id": "d011", "cycle": ".madewell/cycles/c008.json" }
   ],
 
   "blocked": []
