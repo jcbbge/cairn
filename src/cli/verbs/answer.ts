@@ -1,17 +1,46 @@
 #!/usr/bin/env bun
 // cairn answer <questionId> "<text>" [--by name]
 //
-// Resolves a suspended `ask`. The trajectory is recovered from the
-// `<trajectory>::<uuid>` questionId (see trajectoryOfQuestionId in
-// src/actors/gate.ts) so this verb needs no separate --trajectory flag,
-// matching the brief's exact CLI signature.
+// Resolves a suspended `ask`. Two distinct gate mechanisms share this one
+// operator surface (fixes the WS-F acceptance report's 3b finding):
+//   - gate.ts's own nQ: id shape `<trajectory>::<uuid>` (2 parts), answered
+//     via client.gate.getOrCreate([trajectory]).answer(...).
+//   - src/actors/orchestrator.ts's own human-gate: id shape
+//     `<trajectory>::<wave>::<uuid>` (3 parts), answered via
+//     client.orchestrator.getOrCreate(["orchestrator", trajectory]).answer(...)
+//     (mirrors scripts/release-orchestrator-gate.ts, the standalone helper
+//     this verb replaces).
+// Trajectory itself is guaranteed never to contain "::" (gate.ts's own
+// trajectoryOfQuestionId already relies on this), so splitting on "::" and
+// counting segments disambiguates the two mechanisms without any extra flag.
 
 import type { Registry } from "rivetkit";
 import { createClient } from "rivetkit/client";
 import type { gate } from "../../actors/gate";
-import { trajectoryOfQuestionId } from "../../actors/gate";
+import type { orchestrator } from "../../actors/orchestrator";
 
-type GateRegistry = Registry<{ gate: typeof gate }>;
+type CairnRegistry = Registry<{ gate: typeof gate; orchestrator: typeof orchestrator }>;
+
+type ParsedId =
+	| { kind: "gate"; trajectory: string }
+	| { kind: "orchestrator"; trajectory: string; wave: number };
+
+function parseId(id: string): ParsedId {
+	const parts = id.split("::");
+	if (parts.length === 2) {
+		return { kind: "gate", trajectory: parts[0] };
+	}
+	if (parts.length === 3) {
+		const wave = Number(parts[1]);
+		if (!Number.isInteger(wave)) {
+			throw new Error(`cairn answer: malformed orchestrator gate id "${id}" (bad wave segment)`);
+		}
+		return { kind: "orchestrator", trajectory: parts[0], wave };
+	}
+	throw new Error(
+		`cairn answer: malformed id "${id}" (expected <trajectory>::<uuid> from a gate ask, or <trajectory>::<wave>::<uuid> from an orchestrator gate)`,
+	);
+}
 
 function parseArgs(argv: string[]) {
 	const positional: string[] = [];
@@ -30,7 +59,7 @@ function parseArgs(argv: string[]) {
 
 const verb = {
 	name: "answer",
-	description: 'cairn answer <questionId> "<text>" [--by name] — resolves a suspended ask',
+	description: 'cairn answer <questionId> "<text>" [--by name] — resolves a suspended ask (gate.ts or an orchestrator gate)',
 	run: async (args: string[]): Promise<number> => {
 		const { questionId, answer, answeredBy } = parseArgs(args);
 		if (!questionId || !answer) {
@@ -38,26 +67,33 @@ const verb = {
 			return 1;
 		}
 
-		let trajectory: string;
+		let parsed: ParsedId;
 		try {
-			trajectory = trajectoryOfQuestionId(questionId);
+			parsed = parseId(questionId);
 		} catch (err) {
 			console.error(err instanceof Error ? err.message : String(err));
 			return 1;
 		}
 
 		const endpoint = process.env.RIVET_ENDPOINT ?? "http://localhost:6420";
-		const client = createClient<GateRegistry>(endpoint);
+		const client = createClient<CairnRegistry>(endpoint);
 
 		try {
-			const result = await client.gate
-				.getOrCreate([trajectory])
-				.answer({ questionId, answer, answeredBy });
+			const result =
+				parsed.kind === "gate"
+					? await client.gate
+						.getOrCreate([parsed.trajectory])
+						.answer({ questionId, answer, answeredBy })
+					: await client.orchestrator
+						.getOrCreate(["orchestrator", parsed.trajectory])
+						.answer({ gateId: questionId, answer, answeredBy });
 			console.log(JSON.stringify(result));
 			return 0;
 		} catch (err) {
 			console.error(err instanceof Error ? err.message : String(err));
 			return 1;
+		} finally {
+			await client.dispose().catch(() => {});
 		}
 	},
 };

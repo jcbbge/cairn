@@ -9,19 +9,19 @@
 // with other workers' actors, or across repeated runs.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setup } from "rivetkit";
 import { createClient } from "rivetkit/client";
-import { gate } from "../src/actors/gate";
+import { createDevRegistry, type DevRegistry } from "./dev-registry";
 
-const registry = setup({ use: { gate } });
-type GateClient = ReturnType<typeof createClient<typeof registry>>;
+// Own registry/connection (own beforeAll/afterAll lifecycle), but declaring
+// the full actor-type union (see tests/dev-registry.ts) -- fixes the
+// cross-registry actor-wake routing trap at CI-exact suite scale.
+const registry = createDevRegistry();
+type GateClient = ReturnType<typeof createClient<DevRegistry>>;
 let client: GateClient;
 
 beforeAll(async () => {
 	await registry.startAndWait();
-	client = createClient<typeof registry>(
-		process.env.RIVET_ENDPOINT ?? "http://localhost:6420",
-	);
+	client = createClient<DevRegistry>(process.env.RIVET_ENDPOINT ?? "http://localhost:6420");
 });
 
 afterAll(async () => {
@@ -275,4 +275,38 @@ describe("gate: herdr doorbell", () => {
 		},
 		15000,
 	);
+});
+
+describe("gate: answered via the `cairn answer` CLI verb", () => {
+	// Regression coverage for the WS-F acceptance report's 3b fix: answer.ts
+	// now dispatches on id shape (2-part -> gate, 3-part -> orchestrator).
+	// This locks down that the pre-existing 2-part gate.ts path still works,
+	// spawned as a real subprocess (not a direct import call) to exercise the
+	// exact thing an operator runs.
+	test("a plain 2-part questionId is still resolved by `cairn answer`", async () => {
+		const traj = trajectory("cli-answer");
+		const handle = client.gate.getOrCreate([traj]);
+
+		const askPromise = handle.ask({ star: "star-a", topic: "t1", question: "ship it?" });
+		const open = await waitForOpenCount(handle, 1);
+		const questionId = open[0].id as string;
+		expect(questionId.split("::")).toHaveLength(2);
+
+		const answerPath = new URL("../src/cli/verbs/answer.ts", import.meta.url).pathname;
+		const proc = Bun.spawn(["bun", answerPath, questionId, "yes", "--by", "ws-i-test"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		const [stdout, , code] = await Promise.all([
+			new Response(proc.stdout).text(),
+			new Response(proc.stderr).text(),
+			proc.exited,
+		]);
+		expect(code).toBe(0);
+		expect(JSON.parse(stdout.trim()).answer).toBe("yes");
+
+		const askResult = await askPromise;
+		expect(askResult.answer).toBe("yes");
+		expect(await handle.open()).toHaveLength(0);
+	});
 });

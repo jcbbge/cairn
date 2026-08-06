@@ -2,6 +2,17 @@
 
 Model tier: sonnet
 
+> **ROUND 2 (WS-F2), 2026-08-06.** A prior acceptance run scored 5 PASS / 2 FAIL. The
+> failures were fixed by an intermediate workstream: `cairn answer` now addresses BOTH
+> gate kinds (2-part gate.ts ids AND 3-part orchestrator ids), the doorbell covers
+> orchestrator gates via an opt-in `--orchestrator` flag, the runner ships supervised
+> (`scripts/run-runner.sh` — the README quickstart now says to use it), and
+> `bun run test` is the repo's CI entrypoint (per-file sequential). Execute this brief
+> exactly as written, as a fresh cold read — do NOT read the prior run's report; your
+> independence is the point. Where the brief says "runner", follow the README's current
+> instructions. Post as from=`ws-f2`; your marker is
+> `/Users/jrg/cairn/.madewell/work/reports/ws-f2.done`.
+
 You are the WS-F acceptance runner for **Cairn**. You did not build any of this system and
 you must not read its workstream reports or git history for bring-up help: the test is
 that `README.md` alone gets you from a clean checkout to a running system. If you ever

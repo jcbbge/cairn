@@ -1,15 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { setup } from "rivetkit";
 import { createClient } from "rivetkit/client";
-import { nebula } from "../src/actors/nebula";
+import { createDevRegistry, type DevRegistry } from "./dev-registry";
 
-// Self-contained dev registry per the shared contract: this worker's actor
-// is served by a runner this file starts itself, never src/registry.ts.
-const registry = setup({ use: { nebula } });
-registry.start();
+// Own registry/connection (own beforeAll/afterAll lifecycle), but declaring
+// the full actor-type union (see tests/dev-registry.ts) -- fixes the
+// cross-registry actor-wake routing trap at CI-exact suite scale.
+const registry = createDevRegistry();
+type DevClient = ReturnType<typeof createClient<DevRegistry>>;
+let client: DevClient;
 
-const ENDPOINT = process.env.RIVET_ENDPOINT ?? "http://localhost:6420";
-const client = createClient(ENDPOINT);
+beforeAll(async () => {
+	await registry.startAndWait();
+	client = createClient<DevRegistry>(process.env.RIVET_ENDPOINT ?? "http://localhost:6420");
+});
+
+afterAll(async () => {
+	await registry.shutdown();
+});
 
 function uniqueTrajectory(label: string): string {
 	return `test-${label}-${crypto.randomUUID()}`;

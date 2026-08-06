@@ -35,6 +35,11 @@ export type OrchestratorInput = {
 	trajectory: string;
 	waves: WaveSpec[];
 	rivetEndpoint?: string;
+	/** Herdr pane to route this plan's gate notifications/token to (see
+	 * src/herdr/doorbell.ts's --orchestrator coverage). No pane means no
+	 * token is ever set, matching how a plain gate.ts ask() with no
+	 * options.pane behaves. */
+	herdrPaneId?: string;
 };
 
 export type GateRecord = {
@@ -43,6 +48,7 @@ export type GateRecord = {
 	question: string;
 	ts: string;
 	open: boolean;
+	pane?: string;
 };
 
 export type AnswerPayload = {
@@ -60,6 +66,7 @@ type OrchestratorState = {
 	trajectory: string;
 	waves: WaveSpec[];
 	rivetEndpoint?: string;
+	herdrPaneId?: string;
 	gates: Record<string, GateRecord>;
 };
 
@@ -241,11 +248,22 @@ export const orchestrator = actor({
 		trajectory: input.trajectory,
 		waves: input.waves,
 		rivetEndpoint: input.rivetEndpoint,
+		herdrPaneId: input.herdrPaneId,
 		gates: {},
 	}),
 
 	events: {
-		gateOpened: event<{ id: string; wave: number; question: string; ts: string }>(),
+		gateOpened: event<{ id: string; wave: number; question: string; ts: string; pane?: string }>(),
+		// Mirrors gate.ts's "answered" event so the herdr doorbell bridge can
+		// clear a pane's $q token the same way for either gate mechanism.
+		gateAnswered: event<{
+			id: string;
+			wave: number;
+			answer: string;
+			answeredBy: string;
+			ts: string;
+			pane?: string;
+		}>(),
 	},
 
 	actions: {
@@ -262,6 +280,14 @@ export const orchestrator = actor({
 			gate.open = false;
 			const ts = new Date().toISOString();
 			await c.queue.send(gateQueueName(gateId), { answer, answeredBy, ts });
+			c.broadcast("gateAnswered", {
+				id: gateId,
+				wave: gate.wave,
+				answer,
+				answeredBy,
+				ts,
+				pane: gate.pane,
+			});
 			return { answer, answeredBy, ts };
 		},
 
@@ -317,8 +343,9 @@ export const orchestrator = actor({
 
 			await ctx.step(`open-gate-${i}`, async (step) => {
 				const ts = new Date().toISOString();
-				step.state.gates[gateId] = { id: gateId, wave: i, question, ts, open: true };
-				step.broadcast("gateOpened", { id: gateId, wave: i, question, ts });
+				const pane = step.state.herdrPaneId;
+				step.state.gates[gateId] = { id: gateId, wave: i, question, ts, open: true, pane };
+				step.broadcast("gateOpened", { id: gateId, wave: i, question, ts, pane });
 				await emitTrace(step.client(), trajectory, {
 					star: "orchestrator",
 					topic: trajectory,

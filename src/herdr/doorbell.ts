@@ -23,18 +23,35 @@
 // not leaking it (see ask.ts's spawn/kill discipline and the pgrep evidence
 // in ws-c-notes.md).
 //
-// Usage: bun src/herdr/doorbell.ts <trajectory>
-
+// Usage: bun src/herdr/doorbell.ts <trajectory> [--orchestrator]
+//
+// --orchestrator additionally subscribes to the orchestrator actor's own
+// human-gate events (gateOpened/gateAnswered) for the same trajectory,
+// alongside gate.ts's ask/answer coverage above (fixes the WS-F acceptance
+// report's 3b finding: orchestrator gates rang no doorbell and set no pane
+// token). This is opt-in, not automatic, on purpose: the orchestrator
+// actor's createState REQUIRES real plan input (OrchestratorInput), and
+// rivetkit's client exposes no read-only "connect only if it already
+// exists" accessor — only getOrCreate, which creates on ANY call (including
+// .connect()) if the actor is missing, with input left undefined absent
+// createWithInput. Subscribing unconditionally would silently spin up a
+// broken orchestrator actor for every ordinary gate-only trajectory this
+// bridge already serves by default (spawned by every plain `cairn ask`) —
+// so orchestrator coverage is requested explicitly by a caller that already
+// knows an orchestrator plan owns this trajectory.
 import type { Registry } from "rivetkit";
 import { createClient } from "rivetkit/client";
 import type { gate } from "../actors/gate";
+import type { orchestrator } from "../actors/orchestrator";
 import { clearQuestionToken, setQuestionToken } from "./tokens";
 
-type GateRegistry = Registry<{ gate: typeof gate }>;
+type CairnRegistry = Registry<{ gate: typeof gate; orchestrator: typeof orchestrator }>;
 
-const trajectory = process.argv[2];
+const argv = process.argv.slice(2);
+const trajectory = argv[0];
+const coverOrchestrator = argv.includes("--orchestrator");
 if (!trajectory) {
-	console.error("usage: bun src/herdr/doorbell.ts <trajectory>");
+	console.error("usage: bun src/herdr/doorbell.ts <trajectory> [--orchestrator]");
 	process.exit(1);
 }
 
@@ -65,7 +82,7 @@ async function fireNotification(title: string, body: string) {
 	}
 }
 
-const client = createClient<typeof GateRegistry>(
+const client = createClient<CairnRegistry>(
 	process.env.RIVET_ENDPOINT ?? "http://localhost:6420",
 );
 const conn = client.gate.getOrCreate([trajectory]).connect();
@@ -91,6 +108,33 @@ conn.on(
 	},
 );
 
+let orchConn: ReturnType<ReturnType<typeof client.orchestrator.getOrCreate>["connect"]> | undefined;
+if (coverOrchestrator) {
+	const orchHandle = client.orchestrator.getOrCreate(["orchestrator", trajectory]);
+	orchConn = orchHandle.connect();
+
+	orchConn.on(
+		"gateOpened",
+		(g: { id: string; wave: number; question: string; ts: string; pane?: string }) => {
+			logLine({ kind: "orchestrator_gate_opened", id: g.id, wave: g.wave });
+			void fireNotification(`cairn: orchestrator gate (wave ${g.wave})`, truncate(g.question));
+			if (g.pane) {
+				void setQuestionToken(g.pane, g.question);
+			}
+		},
+	);
+
+	orchConn.on(
+		"gateAnswered",
+		(g: { id: string; wave: number; answer: string; answeredBy: string; ts: string; pane?: string }) => {
+			logLine({ kind: "orchestrator_gate_answered", id: g.id, answeredBy: g.answeredBy });
+			if (g.pane) {
+				void clearQuestionToken(g.pane);
+			}
+		},
+	);
+}
+
 // `conn.on(...)` above only registers local handlers — it does not wait for
 // the WebSocket to be live. Printing "ready" before `conn.ready` resolves is
 // a real race: a launcher that treats "ready" as "subscribed" could call
@@ -100,7 +144,8 @@ conn.on(
 // (WebSocket open + Init message received) — that is the actual readiness
 // signal.
 await conn.ready;
-logLine({ kind: "ready", trajectory });
+if (orchConn) await orchConn.ready;
+logLine({ kind: "ready", trajectory, orchestrator: coverOrchestrator });
 
 let shuttingDown = false;
 async function shutdown() {
@@ -113,6 +158,7 @@ async function shutdown() {
 		// named "disconnect" on the gate actor. `dispose()` is the real
 		// connection-teardown method.
 		await conn.dispose();
+		if (orchConn) await orchConn.dispose();
 	} finally {
 		process.exit(0);
 	}

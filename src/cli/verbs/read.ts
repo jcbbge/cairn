@@ -29,7 +29,7 @@ const verb = {
 		const filter = {
 			topic: flags.topic,
 			kind: flags.kind,
-			since: flags.since,
+			sinceTs: flags.since,
 			limit: flags.limit !== undefined ? Number(flags.limit) : undefined,
 		};
 		const client = createClient(process.env.RIVET_ENDPOINT ?? "http://localhost:6420") as any;

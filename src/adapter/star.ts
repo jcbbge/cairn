@@ -61,7 +61,11 @@ function actorName(): string {
 	return process.env.CAIRN_NEBULA_ACTOR ?? "nebula";
 }
 const MAX_BODY_BYTES = 10_000;
-const DISPOSE_TIMEOUT_MS = 5_000;
+// Above the sandbox-agent local provider's own internal SIGTERM-then-wait
+// budget (5_000ms, see node_modules/sandbox-agent/dist/providers/local.js's
+// handle.dispose()) so our own timeout never races ahead of a kill that is
+// already in flight.
+const DISPOSE_TIMEOUT_MS = 8_000;
 
 // null = no sandbox-agent mapping for this Cairn agent id; drive it headless instead.
 const SANDBOX_AGENT_HARNESS: Record<SpawnAgent, "claude" | null> = {
@@ -124,28 +128,48 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 	});
 }
 
-/** Belt-and-suspenders: force-kill whatever is bound to a local port. Used
- * only as a fallback after the SDK's own dispose() has already been tried —
- * see ws-d-notes.md for the observed case where dispose() itself hung. */
-async function killByPort(port: number): Promise<void> {
-	const proc = Bun.spawn(["lsof", "-ti", `:${port}`], { stdout: "pipe", stderr: "pipe" });
-	const out = await new Response(proc.stdout).text();
-	await proc.exited;
-	for (const pid of out.split("\n").map((s) => s.trim()).filter(Boolean)) {
-		try {
-			process.kill(Number(pid), "SIGKILL");
-		} catch {
-			// already dead
-		}
+function isPidAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0); // signal 0: no-op liveness probe, throws ESRCH if gone
+		return true;
+	} catch {
+		return false;
 	}
 }
 
-async function pidForPort(port: number): Promise<number | undefined> {
-	const proc = Bun.spawn(["lsof", "-ti", `:${port}`], { stdout: "pipe", stderr: "pipe" });
+// `lsof -ti :port` (the original approach here, and sandbox-agent's OWN
+// internal child-tracking) finds/kills the WRONG process for this binary.
+// Verified empirically this session against the real
+// @sandbox-agent/cli-darwin-arm64 binary: the pid lsof attributes to the
+// port is consistently the pid the SDK's spawn() itself tracks, but `ps`
+// shows the actual long-lived "sandbox-agent server ... --port N" process is
+// a DIFFERENT pid (that pid + 1 in every observed run) — the binary forks
+// internally after binding, and the parent/wrapper keeps holding the socket
+// fd lsof reports while the real worker is a separate process. This is why
+// WS-F found a real orphaned server surviving `sandbox.dispose()` (which
+// never even tries to kill anything, see below) — and it's also why a naive
+// switch to `sandbox.destroySandbox()` alone still doesn't reliably kill it:
+// that call succeeds by the SDK's own accounting (its tracked child exits)
+// while the actual worker keeps running. The only reliable way to find it is
+// to match the real process by its own command-line `--port <port>`
+// argument, not by socket ownership or by trusting which pid the spawn call
+// itself returned.
+async function pidForSandboxAgentServer(port: number): Promise<number | undefined> {
+	const proc = Bun.spawn(["ps", "-ax", "-o", "pid,command"], { stdout: "pipe", stderr: "pipe" });
 	const out = await new Response(proc.stdout).text();
 	await proc.exited;
-	const first = out.split("\n").map((s) => s.trim()).filter(Boolean)[0];
-	return first ? Number(first) : undefined;
+	for (const line of out.split("\n")) {
+		const trimmed = line.trim();
+		const spaceIdx = trimmed.indexOf(" ");
+		if (spaceIdx === -1) continue;
+		const pidStr = trimmed.slice(0, spaceIdx);
+		const args = trimmed.slice(spaceIdx + 1).trim().split(/\s+/);
+		const portFlagIdx = args.indexOf("--port");
+		if (portFlagIdx !== -1 && args[portFlagIdx + 1] === String(port)) {
+			return Number(pidStr);
+		}
+	}
+	return undefined;
 }
 
 async function renamePane(paneId: string, label: string): Promise<{ ok: boolean; detail: string }> {
@@ -295,7 +319,7 @@ async function runSandboxAgent(starId: string, record: StarRecord, opts: SpawnSt
 
 	const sandbox = await SandboxAgent.start({ sandbox: local({ log: "pipe" }) });
 	const port = Number(sandbox.sandboxId?.split(":").pop());
-	const pid = Number.isFinite(port) ? await pidForPort(port) : undefined;
+	const pid = Number.isFinite(port) ? await pidForSandboxAgentServer(port) : undefined;
 	record.pid = pid;
 	record.sandboxPort = Number.isFinite(port) ? port : undefined;
 
@@ -367,8 +391,36 @@ async function finishSandboxAgent(
 			body: `sandbox-agent session failed: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`,
 		}).catch(() => {});
 	} finally {
-		await withTimeout(sandbox.dispose(), DISPOSE_TIMEOUT_MS).catch(() => {});
-		if (record.sandboxPort) await killByPort(record.sandboxPort).catch(() => {});
+		// The orphaned sandbox-agent server WS-F found (PID 56118 survived a
+		// normal session end) has two layered causes, both fixed here:
+		// (1) `sandbox.dispose()` (the original call here, SandboxAgent's own
+		//     method) only closes THIS client's live HTTP/WS connections — it
+		//     never calls into the provider at all, so it never terminates the
+		//     spawned server process. `destroySandbox()` is the method that
+		//     actually calls `provider.destroy(rawSandboxId)`.
+		// (2) Even `destroySandbox()`'s own kill targets the WRONG process:
+		//     verified empirically this session against the real
+		//     @sandbox-agent/cli-darwin-arm64 binary, the pid the SDK spawns
+		//     and tracks internally is NOT the pid that ends up serving
+		//     `--port <port>` — `ps` shows the real long-lived worker is a
+		//     separate, later pid (see pidForSandboxAgentServer's comment).
+		//     destroySandbox() is still called first: it's the SDK's own
+		//     documented teardown (closes connections, cancels its own
+		//     process-exit safety net cleanly) even though its process kill
+		//     doesn't reach the real worker. The actual kill below targets
+		//     `record.pid`, which was captured via pidForSandboxAgentServer
+		//     (matched by the real process's own `--port` argument, not by
+		//     socket/port ownership) at spawn time — a single kill -0 probe,
+		//     no loop, since destroySandbox() above has already had its full
+		//     timeout to settle.
+		await withTimeout(sandbox.destroySandbox(), DISPOSE_TIMEOUT_MS).catch(() => {});
+		if (record.pid !== undefined && isPidAlive(record.pid)) {
+			try {
+				process.kill(record.pid, "SIGKILL");
+			} catch {
+				// already dead
+			}
+		}
 		await client.dispose().catch(() => {});
 	}
 }

@@ -27,4 +27,8 @@ Format: `YYYY-MM-DD | decision | reason`
 2026-08-06 | Dev test registries must declare EVERY actor type their trajectories touch | WS-H: engine routed a nebula wake to a runner that only declared its own actors — wake landed nowhere
 2026-08-06 | Async work inside a workflow step's subscription callbacks must be collected and awaited before the step resolves | WS-H: fire-and-forget calls are torn down silently at step return
 2026-08-06 | Post-engine-restart assertions re-query the durable store (bounded-retry read), never trust pre-restart subscriptions | WS-H: live subscriptions are not guaranteed to keep delivering across a restart
+2026-08-06 | CI contract = per-file sequential test processes (scripts/test.sh), not one-process whole-suite | engine websockets reset under sustained single-process connection churn (container-log-confirmed); every file 18/18 green sharded; verified by coordinator under quiet host — not a load artifact
+2026-08-06 | Doorbell coverage of orchestrator gates is opt-in (--orchestrator flag) | WS-I: unconditional coverage would subscribe to unrelated trajectories and corrupt their token state
+2026-08-06 | sandbox-agent server teardown matches processes by their own --port argument, never the SDK-reported pid | WS-I empirical: the SDK tracks a different (earlier) pid than the server that actually runs
+2026-08-06 | Runner ships supervised (scripts/run-runner.sh restart-on-exit) with shutdown.gracePeriodMs=5000 | WS-F observed silent runner death on engine restart (intermittent); rivetkit default grace period is engine-threshold or 30min — the "SIGTERM had no effect" illusion
 
