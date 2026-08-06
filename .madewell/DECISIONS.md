@@ -31,4 +31,6 @@ Format: `YYYY-MM-DD | decision | reason`
 2026-08-06 | Doorbell coverage of orchestrator gates is opt-in (--orchestrator flag) | WS-I: unconditional coverage would subscribe to unrelated trajectories and corrupt their token state
 2026-08-06 | sandbox-agent server teardown matches processes by their own --port argument, never the SDK-reported pid | WS-I empirical: the SDK tracks a different (earlier) pid than the server that actually runs
 2026-08-06 | Runner ships supervised (scripts/run-runner.sh restart-on-exit) with shutdown.gracePeriodMs=5000 | WS-F observed silent runner death on engine restart (intermittent); rivetkit default grace period is engine-threshold or 30min — the "SIGTERM had no effect" illusion
+2026-08-06 | ACCEPTANCE PASSED 7/7 (round 2, fresh agent, clean clone, zero README defects) — kickoff §16 satisfied | WS-F2 rewrote the acceptance script from a cold read and independently reverified both round-1 failures fixed; round-1 helper script removed as dead code
+2026-08-06 | Publish is additionally gated on documenting the sandbox-agent local-mode isolation gap (d016) | WS-F2 proved a spawned claude-code star inherits the operator's global agent config and read/wrote the personal memory store — "local" implies an isolation it does not provide
 

@@ -1,12 +1,12 @@
 {
   "project": "Cairn — a stone trail marker left for those who follow: stigmergic agent coordination on Rivet actors",
   "profile": "lead",
-  "stage": "build",
+  "stage": "commit",
   "updated": "2026-08-06T03:40:00Z",
 
   "context": {
-    "summary": "Kickoff session: repo provisioned, Made Well installed (lead profile + dev cartridge by reference from ~/madewell/cartridges/dev/), coordination running on Herdr (spawn substrate) + Tower (bus, topic 'cairn'). Source of truth for scope: ~/.tower/briefs/cairn-kickoff.md (COORDINATED mode; all four kickoff unknowns operator-resolved 2026-08-06).",
-    "openThread": "Dispatch WS-A (platform bring-up) as the first worker; G1 human gate after it lands (confirm port + v2.3.10 pin held). Then WS-B/C/D-smoke/E in parallel. License + distribution packaging (d007) needs an operator decision before any public publish.",
+    "summary": "ACCEPTANCE PASSED 7/7 (WS-F2, fresh agent, clean clone, README-only bring-up, zero README defects) — kickoff brief §16 satisfied end-to-end. All build workstreams landed: A (platform), B (nebula), C (gate), D (adapter), E (CLI), H (orchestrator+telemetry), I (acceptance fixes), plus coordwatch v1-v3. Every landing verified by coordinator re-execution; one gate bounce (WS-I) resolved by ruling.",
+    "openThread": "Cairn's build phase is COMPLETE. Remaining queue is post-acceptance: d016 (sandbox-agent local-mode isolation gap — document in README before ANY publish), d007 (operator: license/host/.madewell shipping), then retro. d009/d012/d015 are hardening items for a possible next phase. The dev stack is torn down; coordwatch (:6430) still up read-only.",
     "language": {
       "agent": "star",
       "coordination signal": "trace (pheromone), written to the nebula",
@@ -21,15 +21,11 @@
     { "id": "d009", "item": "characterize transient actor_wake_retries_exceeded flakiness under concurrent dev registries (WS-C ~2/10 runs, coordinator 1/3 on adapter kill test) — resolve or bound before/within WS-F", "scope": "platform", "dependsOn": [] },
     { "id": "d012", "item": "orchestrator abort/rollback teardown path (RollbackError -> SIGKILL spawned stars) is implemented but has no automated test — cover in or before WS-F teardown criterion", "scope": "orchestrator", "dependsOn": [] },
     { "id": "d015", "item": "subscription resilience: engine websockets reset under sustained connection churn (container-log-confirmed) and one-shot client subscriptions cannot recover — cairn watch and the doorbell bridge share this fragility; needs re-subscribe-on-reset logic in product surfaces; also the reason CI runs per-file", "scope": "platform", "dependsOn": [] },
-    { "id": "d014", "item": "WS-F2 acceptance re-run by a fresh agent after WS-I lands (§17: any FAIL -> fix and re-run)", "scope": "acceptance", "dependsOn": [] },
-    { "id": "d006", "item": "WS-F acceptance run: scripted scenario + assertions per kickoff brief §16, executed by a fresh non-author agent from the README alone; G2 approved by operator 2026-08-06", "scope": "acceptance", "dependsOn": [] },
+    { "id": "d016", "item": "sandbox-agent 'local' mode is NOT isolated: a spawned claude-code star inherits the operator's global agent config (CLAUDE.md, hooks, Tower MCP, circadian memory) and read/wrote the personal memory store (WS-F2's ember star, evidence in its report). MUST be documented as a security warning in README before publish; real fix = devcontainer/VM guidance or an isolation option in star.ts", "scope": "security", "dependsOn": [] },
     { "id": "d007", "item": "Distribution decisions before public publish: LICENSE (Rivet deps are Apache-2.0), repo host/org, whether .madewell/ ships in the public repo or stays a dev-clone overlay", "scope": "distribution", "dependsOn": [] }
   ],
 
-  "active": [
-    { "id": "d006", "cycle": ".madewell/cycles/c009.json" },
-    { "id": "d013", "cycle": ".madewell/cycles/c010.json" }
-  ],
+  "active": [],
 
   "blocked": []
 }
