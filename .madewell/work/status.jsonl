@@ -1,1 +1,2 @@
 {"ts":"2026-08-06T03:06:00Z","type":"session_start","session":"s-2026-08-06-001","mode":"single","note":"kickoff: repo provisioned, madewell installed b84467d, lead profile, coordination = herdr+tower topic cairn"}
+{"ts":"2026-08-06T03:20:00Z","type":"task_started","session":"s-2026-08-06-001","task":"d001","summary":"WS-A committed to cycle c001; brief at .madewell/work/packages/ws-a-platform.md; dispatching to a Herdr pane"}

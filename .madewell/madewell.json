@@ -1,8 +1,8 @@
 {
   "project": "Cairn — a stone trail marker left for those who follow: stigmergic agent coordination on Rivet actors",
   "profile": "lead",
-  "stage": "commit",
-  "updated": "2026-08-06T03:06:00Z",
+  "stage": "build",
+  "updated": "2026-08-06T03:20:00Z",
 
   "context": {
     "summary": "Kickoff session: repo provisioned, Made Well installed (lead profile + dev cartridge by reference from ~/madewell/cartridges/dev/), coordination running on Herdr (spawn substrate) + Tower (bus, topic 'cairn'). Source of truth for scope: ~/.tower/briefs/cairn-kickoff.md (COORDINATED mode; all four kickoff unknowns operator-resolved 2026-08-06).",
@@ -27,7 +27,9 @@
     { "id": "d007", "item": "Distribution decisions before public publish: LICENSE (Rivet deps are Apache-2.0), repo host/org, whether .madewell/ ships in the public repo or stays a dev-clone overlay", "scope": "distribution", "dependsOn": [] }
   ],
 
-  "active": [],
+  "active": [
+    { "id": "d001", "cycle": ".madewell/cycles/c001.json" }
+  ],
 
   "blocked": []
 }
