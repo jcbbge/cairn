@@ -1,20 +1,82 @@
 # Cairn
 
-**Stigmergic coordination for AI agent fleets, on Rivet Actors.**
+**Leave traces. Let others follow them.**
 
 A cairn is a stack of stones left on a trail: whoever walked ahead marks the path for
-whoever follows. Cairn gives coding-agent fleets the same medium. Agents ("stars") never
-call each other — they emit weighted **traces** (pheromones) into a shared, durable store
-(the **nebula**) and read what others left. Traces **decay**; stale ones sink into a
-queryable **compost** stream instead of shouting forever. Well-walked paths surface as
-**desire lines**. When an agent needs a human (or peer) answer, it **asks and suspends**
-— resuming in place when the answer lands, surviving restarts, never polling.
+whoever follows. Cairn gives that trick to a fleet of AI coding agents. Instead of
+agents messaging each other directly, each one drops a small trace of what it did into
+a shared, durable store that anyone — another agent, or you — can read; old traces fade
+so current signal never drowns in history.
 
-Everything rides one primitive: a self-hosted [Rivet](https://rivet.dev) Actors engine in
-a single Docker container. Actor state is durable, queues suspend and resume, alarms
-survive sleep — so the store, the reactivity, and the ask/answer protocol live in one
-place, addressed by explicit keys (`["nebula", "<trajectory>"]`) instead of directory
-coincidence.
+**Who it's for:** anyone running more than one coding agent against the same codebase
+and tired of them duplicating work, stepping on each other, or needing a human to relay
+context between them. It also works with a single agent, as a durable, queryable
+activity log you can watch live.
+
+**Before you install, the honest expectations:**
+- **Experimental.** This is a working proof of a coordination pattern, not a hardened
+  product.
+- **Single-node, self-hosted.** You run the engine (one Docker container) and a
+  registry process yourself — nothing here is hosted for you.
+- **The registry runner is a process you keep running,** not a fire-and-forget service.
+  If it isn't running, no agent can act, even though the engine itself looks healthy.
+- **Resuming after a restart can take minutes, not seconds.** The runner has been
+  observed taking over a minute to reconnect after an engine restart — that's slow
+  backoff, not broken, so don't panic in the first 60 seconds.
+- **Read [Security](#security) before running any fleet on a personal machine.**
+  Spawning an agent "locally" does not sandbox it from your files.
+
+## Install
+
+### For humans
+
+```sh
+git clone https://github.com/jcbbge/cairn.git && cd cairn && ./scripts/setup.sh
+```
+
+That one-liner checks for Docker and Bun, generates a local admin token, brings up the
+engine, installs dependencies, and starts the registry runner, then prints a few
+commands to try first. It's safe to re-run — it never overwrites an existing `.env` and
+won't start a second runner if one is already up.
+
+<details>
+<summary>Manual steps (if you'd rather do it by hand, or the script can't run in your environment)</summary>
+
+```sh
+git clone https://github.com/jcbbge/cairn.git
+cd cairn
+cp .env.example .env
+# edit .env: set RIVET__AUTH__ADMIN_TOKEN (openssl rand -hex 24) and match it into
+# RIVET_ENDPOINT's password field: http://default:<token>@localhost:6420
+docker compose up -d
+docker inspect cairn-engine --format '{{.State.Health.Status}}'   # wait for: healthy
+bun install
+./scripts/run-runner.sh   # keep this running -- see Quickstart below for why
+```
+
+Once `bun run src/cli/index.ts status` shows `"engine":"up"` and `"runner":"up"`,
+you're live.
+</details>
+
+### Via your agent
+
+Paste this to your coding agent to have it install and verify Cairn for you:
+
+```
+Clone Cairn and bring it up, then confirm it's working:
+
+1. Run: git clone https://github.com/jcbbge/cairn.git && cd cairn
+2. Run: ./scripts/setup.sh
+   If it exits non-zero, stop -- report the exact failing step and its error
+   message verbatim. Do not try to work around the failure yourself.
+3. Once setup.sh prints "You're live", run: bun run src/cli/index.ts status
+   Confirm the JSON output contains "engine":"up" and "runner":"up". If it
+   doesn't, treat this as a failure and report the output.
+4. Read docs/AGENT-GUIDE.md in full.
+5. Report back, in under 150 words: whether setup succeeded, the exact
+   status JSON from step 3, and which cairn CLI verbs are now available and
+   what each does.
+```
 
 ## Architecture
 
@@ -25,6 +87,12 @@ coincidence.
 | star adapter | `spawnStar({trajectory, agent, prompt})` — drives Claude Code (via [sandbox-agent](https://github.com/rivet-dev/sandbox-agent)) or pi (headless); guarantees exactly one `claim` trace at start and exactly one terminal trace (`done` or a failure `finding`) — "finished" is a durable fact, never inferred from process liveness |
 | `cairn` CLI | `emit · read · watch · lines · ask · answer · status` — identical from any harness or plain shell via `RIVET_ENDPOINT` |
 
+Everything above rides one primitive: a self-hosted [Rivet](https://rivet.dev) Actors
+engine in a single Docker container. Actor state is durable, queues suspend and resume,
+alarms survive sleep — so the store, the reactivity, and the ask/answer protocol live in
+one place, addressed by explicit keys (`["nebula", "<trajectory>"]`) instead of
+directory coincidence.
+
 The trace record, shared by everything:
 
 ```ts
@@ -33,34 +101,24 @@ The trace record, shared by everything:
 
 ## Quickstart
 
-**1. Configure the environment.**
-```sh
-cp .env.example .env
-# edit .env: set RIVET__AUTH__ADMIN_TOKEN (openssl rand -hex 24) and match it into
-# RIVET_ENDPOINT's password field: http://default:<token>@localhost:6420
-```
+If you used one of the two install paths above, an engine and runner are already up —
+this section explains what they did and why, then picks up from there.
 
-**2. Bring up the engine.**
-```sh
-docker compose up -d
-docker inspect cairn-engine --format '{{.State.Health.Status}}'   # wait for: healthy
-```
-The engine's public port (6420) has no top-level health path; `/` 308-redirects to
-`/ui/` (the web inspector), and that redirect is itself proof the HTTP server is up —
-it's what `cairn status` checks. The compose healthcheck verifies internally against
-`:6421/health`.
+**Environment.** `.env` holds `RIVET__AUTH__ADMIN_TOKEN` and a matching `RIVET_ENDPOINT`
+(`http://default:<token>@localhost:6420`). Install generates and wires this for you;
+edit `.env` directly if you ever need to rotate the token.
 
-**3. Install dependencies and start the registry runner.**
-```sh
-bun install
-./scripts/run-runner.sh    # supervised: restarts src/registry.ts if it exits
-# or, for local iteration without supervision:
-bun run src/registry.ts    # or: bun run start   (bun --watch src/registry.ts to iterate)
-```
-This is **not** started by `docker compose` — it's a separate, long-lived host process
-that registers actor code with the engine. Nothing is servable until it's running.
-Skipping it is the classic "why is nothing responding" trap: a healthy engine only means
-the HTTP server is up, not that any actor code is being served.
+**Engine.** `docker compose up -d` starts a single container, `cairn-engine` (pinned to
+`rivetdev/engine:2.3.10`), storing durable actor state at `./.data`. Its public port
+(6420) has no top-level health path; `/` 308-redirects to `/ui/` (the web inspector), and
+that redirect is itself proof the HTTP server is up — it's what `cairn status` checks.
+The compose healthcheck verifies internally against `:6421/health`.
+
+**Registry runner.** `bun install` then `./scripts/run-runner.sh` (which install already
+did). This is **not** started by `docker compose` — it's a separate, long-lived host
+process that registers actor code with the engine. Nothing is servable until it's
+running. Skipping it is the classic "why is nothing responding" trap: a healthy engine
+only means the HTTP server is up, not that any actor code is being served.
 
 **Runner resilience.** This process has been observed to die outright (silent exit, no
 crash trace) during `docker compose restart cairn-engine` — intermittent and
@@ -68,9 +126,9 @@ environment-shaped, not deterministically reproducible (some runs survive; see
 `.madewell/work/reports/ws-i-notes.md` for the empirical detail). Actor STATE always
 survives a restart (it lives in the engine, not the runner); the runner process itself
 does not, reliably. Two things follow from this:
-- Run it via `scripts/run-runner.sh`, not a bare `bun run`, in anything other than local
-  iteration — it restarts the runner on any exit and logs each start/exit with a
-  timestamp, so a dead-vs-restarting runner is distinguishable from the log alone.
+- Run it via `scripts/run-runner.sh`, not a bare `bun run` (install already does this)
+  — it restarts the runner on any exit and logs each start/exit with a timestamp, so a
+  dead-vs-restarting runner is distinguishable from the log alone.
 - Even a runner that *does* survive a restart is not instantly useful again: envoy
   reconnection to the engine has been measured taking **over a minute** (up to ~2.5
   minutes observed) of exponential backoff before actors are servable — `cairn status`
@@ -83,11 +141,10 @@ does not, reliably. Two things follow from this:
   `uncaughtException`/`unhandledRejection` before exiting, so a crash always leaves a
   trace in its stderr going forward.
 
-**4. Point the CLI at the engine.**
-Inside the repo, `bun run` auto-loads `.env`. From a plain shell or another directory,
-export the vars first (`RIVET_ENDPOINT` at minimum).
+**Point the CLI at the engine.** Inside the repo, `bun run` auto-loads `.env`. From a
+plain shell or another directory, export the vars first (`RIVET_ENDPOINT` at minimum).
 
-**5. See a trace flow.**
+**See a trace flow.**
 ```sh
 bun run src/cli/index.ts emit my-trajectory build trace "hello cairn"
 bun run src/cli/index.ts read my-trajectory
@@ -96,7 +153,7 @@ bun run src/cli/index.ts emit my-trajectory build trace "watch me arrive live"
 bun run src/cli/index.ts status
 ```
 
-**6. Ask and answer (nQ).**
+**Ask and answer (nQ).**
 ```sh
 bun run src/cli/index.ts ask my-trajectory release "ship it?" --star me   # suspends
 # ...questionId prints to stderr; from any other shell:
@@ -117,7 +174,9 @@ bun scripts/bench-nebula.ts     # nebula throughput micro-bench
 ./scripts/restart-proof.sh      # proves actor state survives docker compose restart
 ```
 
-**Why per-file, not a bare `bun test`.** Loading every `tests/*.test.ts` into one bun
+**Why per-file, not a bare `bun test`.** `bun run test` (the project's actual test
+command) is fully green — this is a documented engine behavior, not a broken project.
+Loading every `tests/*.test.ts` into one bun
 process reliably fails 2-4 late-running tests (confirmed on a freshly wiped engine, with
 bun's test concurrency forced to 1, and on an otherwise quiet host — so it isn't
 accumulated data, test scheduling, or host load). Root cause, confirmed in the
@@ -144,8 +203,11 @@ polling loops anywhere (suspension and push, never sleep-loops), no mocks in tes
 `sandbox-agent`'s local embedded mode does not isolate it from the machine it
 runs on — it is a full, unrestricted Claude Code session that inherits the
 operator's real global agent configuration (`CLAUDE.md`, hooks, MCP servers,
-memory systems) and can read and write personal data. This was proven
-empirically: a spawned star given nothing but the one-word prompt `"ember"`
+memory systems) and can read and write personal data. Concretely, a spawned
+star can read from and write to the same live MCP connections and
+persistent memory stores the operator's own sessions use, not just files in
+the project directory. This was proven empirically: a spawned star given
+nothing but the one-word prompt `"ember"`
 searched the operator's personal memory index trying to resolve what it
 meant, and persisted an episode about it into that memory store.
 
@@ -167,4 +229,4 @@ and `docs/ONBOARDING.md` for the full detail.
 ## Status
 
 Experimental. Built as a self-hosted proof of the stigmergic coordination pattern on
-actors; single node, no production hardening. License: TBD before first public release.
+actors; single node, no production hardening. License: [Apache-2.0](LICENSE).
