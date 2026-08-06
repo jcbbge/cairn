@@ -13,9 +13,10 @@ a FAIL with evidence is a fully successful report. Do NOT use emojis anywhere.
 
 ## Pre-Verified Facts (lead verified personally, 2026-08-06)
 
-- Source repo: `/Users/jrg/cairn` (git; you will clone it — see Task 1). Its dev engine,
-  runner, and dashboard have been STOPPED by the coordinator before your spawn; ports
-  6420 and the container name `cairn-engine` are free for your checkout's compose stack.
+- Source repo: `/Users/jrg/cairn` (git; you will clone it — see Task 1). Its dev engine
+  and runner have been STOPPED by the coordinator (verified: port 6420 free, container
+  name `cairn-engine` free). A read-only dev dashboard still listens on 127.0.0.1:6430 —
+  it observes the board and Herdr only, cannot interfere, ignore it.
 - Docker daemon up (OrbStack, server 29.4.0). Bun 1.3.14. `claude` and `pi` binaries on
   PATH with working credentials. Herdr CLI on PATH (`herdr --help` is the syntax
   authority; never bare `herdr`).

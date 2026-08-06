@@ -1,0 +1,10 @@
+{
+  "id": "c009",
+  "parent": "d006",
+  "created": "2026-08-06T06:38:00Z",
+  "phase": "make",
+  "imagine": [
+    { "id": "i001", "item": "execute brief .madewell/work/packages/ws-f-acceptance.md (fresh agent, clean checkout, full §16 scenario)", "status": "pending", "dependsOn": [] }
+  ],
+  "brief": ".madewell/work/packages/ws-f-acceptance.md"
+}
