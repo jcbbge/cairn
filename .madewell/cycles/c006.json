@@ -1,0 +1,10 @@
+{
+  "id": "c006",
+  "parent": "d008",
+  "created": "2026-08-06T05:08:00Z",
+  "phase": "make",
+  "imagine": [
+    { "id": "i001", "item": "execute brief .madewell/work/packages/ws-g2-whimsy.md (living stigmergy visualization on :6430)", "status": "pending", "dependsOn": [] }
+  ],
+  "brief": ".madewell/work/packages/ws-g2-whimsy.md"
+}

@@ -14,4 +14,7 @@ Format: `YYYY-MM-DD | decision | reason`
 2026-08-06 | Coordination plane for the build: Herdr = spawn substrate, Tower = message bus (topic "cairn"), madewell = lifecycle/state | operator kickoff instruction; Cairn the product never depends on any of the three
 2026-08-06 | Open-source distribution constraint: user-facing install = Docker + compose + bun + cairn CLI, nothing machine-local | operator kickoff instruction ("opensource and distributed... provision a clean installation for users")
 2026-08-06 | Actor-hosted trace store is the design; file-based hybrid is the documented fallback, switching is a surfaced (never silent) WS-B decision | kickoff brief §10
+2026-08-06 | Decay runs on c.cron.every (engine-persisted, drift-free; 5000ms interval floor), decay config lives in c.state not c.vars | rivetkit 2.3.10 hardcodes createVars input=undefined (real bug, found by WS-B); schedule.after would drift
+2026-08-06 | lines(topic) aggregates by star within topic, most-emits-first, ties by accumulated weight | WS-B design decision on an under-specified brief line; revisit if WS-F expects a different axis
+2026-08-06 | Actor-hosted store CONFIRMED viable at target scale | WS-B bench: 1000.3 emits/min for 3min, 0/3000 failures, emit p95 10.97ms — kickoff risk retired
 
