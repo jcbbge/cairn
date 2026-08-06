@@ -1,2 +1,4 @@
 {"ts":"2026-08-06T03:06:00Z","type":"session_start","session":"s-2026-08-06-001","mode":"single","note":"kickoff: repo provisioned, madewell installed b84467d, lead profile, coordination = herdr+tower topic cairn"}
 {"ts":"2026-08-06T03:20:00Z","type":"task_started","session":"s-2026-08-06-001","task":"d001","summary":"WS-A committed to cycle c001; brief at .madewell/work/packages/ws-a-platform.md; dispatching to a Herdr pane"}
+{"ts":"2026-08-06T03:28:00Z","type":"task_progress","session":"s-2026-08-06-001","task":"d001","summary":"WS-A verify passed under coordinator re-execution; awaiting G1"}
+{"ts":"2026-08-06T03:32:00Z","type":"task_completed","session":"s-2026-08-06-001","task":"d001","summary":"WS-A landed: engine 2.3.10 compose + registry skeleton + restart proof, verified by coordinator re-execution; G1 approved by operator"}

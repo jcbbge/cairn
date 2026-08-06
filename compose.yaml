@@ -1,0 +1,18 @@
+services:
+  cairn-engine:
+    image: rivetdev/engine:2.3.10
+    container_name: cairn-engine
+    restart: unless-stopped
+    environment:
+      - RIVET__FILE_SYSTEM__PATH=/var/lib/rivet-engine
+      - RIVET__AUTH__ADMIN_TOKEN=${RIVET__AUTH__ADMIN_TOKEN}
+    volumes:
+      - ./.data:/var/lib/rivet-engine
+    ports:
+      - "6420:6420"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:6421/health"]
+      interval: 2s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
