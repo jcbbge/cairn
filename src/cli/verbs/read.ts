@@ -1,4 +1,5 @@
 import { createClient } from "rivetkit/client";
+import { resolveTrajectory } from "../../config";
 
 const ACTOR_NAME = process.env.CAIRN_NEBULA_ACTOR ?? "nebula";
 
@@ -18,12 +19,13 @@ function parseFlags(args: string[]): { positional: string[]; flags: Record<strin
 
 const verb = {
 	name: "read",
-	description: "read <trajectory> [--topic t] [--kind k] [--since ts] [--limit n] -- print traces, newest last",
+	description: "read [<trajectory>] [--topic t] [--kind k] [--since ts] [--limit n] -- print traces, newest last (trajectory optional if ./cairn.toml exists)",
 	run: async (args: string[]): Promise<number> => {
 		const { positional, flags } = parseFlags(args);
-		const [trajectory] = positional;
+		const trajectory = resolveTrajectory(positional[0]);
 		if (!trajectory) {
-			console.error("usage: cairn read <trajectory> [--topic t] [--kind k] [--since ts] [--limit n]");
+			console.error("usage: cairn read [<trajectory>] [--topic t] [--kind k] [--since ts] [--limit n]");
+			console.error("  (trajectory may be omitted if ./cairn.toml exists -- see `cairn init`)");
 			return 1;
 		}
 		const filter = {

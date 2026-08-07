@@ -1,4 +1,5 @@
 import { createClient } from "rivetkit/client";
+import { resolveTrajectory } from "../../config";
 
 type Trace = {
 	id: string;
@@ -29,12 +30,24 @@ function parseFlags(args: string[]): { positional: string[]; flags: Record<strin
 
 const verb = {
 	name: "emit",
-	description: "emit <trajectory> <topic> <kind> <body> [--star s] [--weight w] -- append a trace",
+	description: "emit [<trajectory>] <topic> <kind> <body> [--star s] [--weight w] -- append a trace (trajectory optional if ./cairn.toml exists)",
 	run: async (args: string[]): Promise<number> => {
 		const { positional, flags } = parseFlags(args);
-		const [trajectory, topic, kind, body] = positional;
+		// 4 positionals = explicit trajectory; 3 = omitted, fall back to
+		// cairn.toml (src/config.ts, walks up from cwd) -- see `cairn init`.
+		let trajectory: string | undefined;
+		let topic: string | undefined;
+		let kind: string | undefined;
+		let body: string | undefined;
+		if (positional.length >= 4) {
+			[trajectory, topic, kind, body] = positional;
+		} else {
+			[topic, kind, body] = positional;
+			trajectory = resolveTrajectory(undefined);
+		}
 		if (!trajectory || !topic || !kind || body === undefined) {
-			console.error("usage: cairn emit <trajectory> <topic> <kind> <body> [--star s] [--weight w]");
+			console.error("usage: cairn emit [<trajectory>] <topic> <kind> <body> [--star s] [--weight w]");
+			console.error("  (trajectory may be omitted if ./cairn.toml exists -- see `cairn init`)");
 			return 1;
 		}
 		if (!KINDS.has(kind)) {
